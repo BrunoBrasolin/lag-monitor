@@ -1,0 +1,61 @@
+# Lag Monitor
+
+A small Linux desktop app that watches your PC and tells you **why** it is lagging: a monitor that keeps
+reconnecting, a USB device dropping off, RAM full and swapping, an overloaded CPU, a stuck disk, a hot or
+throttling GPU, or kernel errors. Each freeze gets a **likely cause** taken from what happened around it, for example:
+
+> Screen (X server) froze for 0.45 s — likely cause: monitor re-detection (LG FHD)
+
+One Python file, no packages to install beyond the GTK bindings most desktops already have.
+
+## Install
+
+```bash
+git clone https://github.com/BrunoBrasolin/lag-monitor.git
+cd lag-monitor
+./install.sh
+```
+
+Then open **Lag Monitor** from the menu, or run `lag-monitor`. For a text report in the terminal (works without
+GTK too): `lag-monitor --report`. Remove it with `./install.sh --uninstall`.
+
+## Requirements
+
+- Linux with systemd and a kernel with pressure stall information (PSI, `/proc/pressure`; on by default in Ubuntu, Mint, Fedora, Arch).
+- Python 3.10+ with GTK 3 bindings: `sudo apt install python3-gi python3-gi-cairo gir1.2-gtk-3.0` if they're missing.
+- Permission to read the kernel log (`journalctl -k`): the first user on Ubuntu/Mint already has it (`adm` group); otherwise join `systemd-journal`.
+- An **X11 session** for the monitor-reconnect check (it reads `/var/log/Xorg.0.log`) and the screen-freeze timer. On Wayland everything else still works.
+- The monitor-reconnect check reads the lines the **NVIDIA** driver writes to the Xorg log, and GPU numbers come from `nvidia-smi`. On AMD/Intel graphics those two checks stay quiet; everything else works.
+
+## What it checks
+
+| Check | Source | Flags a problem when |
+|---|---|---|
+| Monitor reconnecting (hotplug storm) | `/var/log/Xorg.0.log` | one monitor is re-detected 8+ times a minute (20+ = serious) |
+| USB devices dropping | kernel log | a port disconnects 2+ times in 10 min, or any error -71/-110/"Cannot enable" |
+| RAM full / swapping | `/proc/pressure/memory`, vmstat | programs wait for memory 3%+ of the time, or 5+ MB/s comes back from swap |
+| Swap / RAM almost full | `/proc/meminfo` | swap 75%+ used, or less than 15% of RAM available |
+| CPU overloaded | `/proc/pressure/cpu` | programs wait for a free core 15%+ of the time |
+| Disk stalls | `/proc/pressure/io` | every busy program is stuck on disk 5%+ of the time |
+| Heat / throttling | hwmon, `nvidia-smi` | CPU 80 °C+, GPU 80 °C+, or GPU throttling |
+| VRAM full | `nvidia-smi` | 92%+ of video memory in use |
+| Kernel errors | kernel log | GPU Xid errors, out-of-memory kills, disk errors, hung tasks, PCIe errors, split-lock throttling |
+| Freezes | two watchdogs | the system (a 20 ms timer) or the screen (a round-trip to the X server) stalls for 0.25 s+ |
+
+The window shows the current numbers, the active problems with what to do about them, the top apps by CPU, RAM
+and disk, a 3-minute chart with freeze / monitor / USB markers, and a 6-hour history. Monitor and USB history is
+read back from the system logs, so it also covers time when the app was closed. Serious problems also raise a
+desktop notification (can be turned off in the window).
+
+## Files and privacy
+
+- Log: `~/.local/state/lag-monitor/events.log` (freezes and problems, kept between runs).
+- **Copy report** puts a full text report on the clipboard. It lists your running apps and USB device names,
+  so check it before posting it anywhere public.
+- Nothing leaves your computer: the app only reads local files and logs.
+
+Thresholds are the `T = {...}` table at the top of `lag_monitor.py`.
+
+## License
+
+MIT
