@@ -42,10 +42,23 @@ GTK too): `lag-monitor --report`. Remove it with `./install.sh --uninstall`.
 | Kernel errors | kernel log | GPU Xid errors, out-of-memory kills, disk errors, hung tasks, PCIe errors, split-lock throttling |
 | Freezes | two watchdogs | the system (a 20 ms timer) or the screen (a round-trip to the X server) stalls for 0.25 s+ |
 
-The window shows the current numbers, the active problems with what to do about them, the top apps by CPU, RAM
-and disk, a 3-minute chart with freeze / monitor / USB markers, and a 6-hour history. Monitor and USB history is
-read back from the system logs, so it also covers time when the app was closed. Serious problems also raise a
-desktop notification (can be turned off in the window).
+## The window
+
+A dark red-and-black HUD with heavy poster type, Japanese labels and scanlines, laid out like the
+hardware monitors gamers already know:
+
+- **Ring gauges** for CPU, GPU, RAM and swap: a segmented 270° ring that turns amber/red past its limits (the
+  ticks on the rim), a white **peak-hold** tick for the last minute, and a 60-second graph inside the ring.
+- **LED bar tiles** for the numbers that explain lag — time spent waiting for CPU, memory and disk, swap reads,
+  CPU/GPU temperature and the worst freeze. The green/amber/red zones are always printed faintly, so you can see
+  how close a value is to trouble; each tile has a 60-second graph with its warning line.
+- **Event tiles** for monitor re-detections and USB drops, with a 10-minute strip of when each one happened.
+- **Problems** with what to do about them, **top apps** by CPU, RAM and disk as bars, a 3-minute **timeline**
+  with freeze / monitor / USB markers (hover it for exact values), and the **log** of past events.
+
+Cyan means fine, amber is a warning, red is a problem, and every warning also has a ⚠/✖ mark, so the colours are
+never the only signal. Monitor and USB history is read back from the system logs, so it also covers time when the
+app was closed. Serious problems also raise a desktop notification (can be turned off in the window).
 
 ## Files and privacy
 

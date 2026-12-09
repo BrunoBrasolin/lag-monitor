@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import atexit
 import bisect
+import math
 import os
 import re
 import shutil
@@ -76,7 +77,7 @@ T = {
 
 LEVEL_RANK = {"ok": 0, "info": 1, "warn": 2, "bad": 3}
 GLYPH = {"ok": "✔", "info": "ℹ", "warn": "⚠", "bad": "✖"}
-STATUS_COLOR = {"ok": "#0aac23", "info": "#338ced", "warn": "#f0a000", "bad": "#dc3c3d"}
+STATUS_COLOR = {"ok": "#19d3f0", "info": "#5a8cff", "warn": "#ffb020", "bad": "#ff2d4b"}
 KIND_LABEL = {
     "screen": "Monitor",
     "usb": "USB",
@@ -871,6 +872,14 @@ class Sampler(threading.Thread):
             s.lag["system"] = 0.0
             if s.lag["screen"] is not None:
                 s.lag["screen"] = 0.0
+            gpu = dict(s.gpu)
+            if gpu and now - gpu.get("ts", 0) < 10:
+                smp["gpu_util"], smp["gpu_temp"] = gpu.get("util"), gpu.get("temp")
+            if smp["mem_total"] and smp["mem_avail"] is not None:
+                smp["ram_used"] = 100 - 100 * smp["mem_avail"] / smp["mem_total"]
+            if smp["swap_total"]:
+                smp["swap_pct"] = 100 * smp["swap_used"] / smp["swap_total"]
+            smp["stall_ms"] = 1000 * max(smp["sys_lag"], smp["scr_lag"] or 0.0)
             s.samples.append(smp)
         if self.n % 2 == 0:
             self.poll_drm()
@@ -1171,62 +1180,121 @@ def analyze(store):
 # ----------------------------------------------------------------------------- shared views
 
 
-def metric_rows(store):
-    """(label, value, fraction for a bar, level) for the 'Right now' panel and the report."""
+@dataclass
+class Metric:
+    """One gauge: what to print, where the bar is, its limits, 1-minute peak and history."""
+
+    key: str
+    label: str
+    jp: str
+    text: str
+    sub: str
+    level: str
+    value: float | None = None
+    scale: float = 100.0
+    warn: float | None = None
+    bad: float | None = None
+    peak: float | None = None
+    history: list | None = None  # one value per second, oldest first (last 60 s)
+    events: list | None = None  # (ts, level) for event tiles (last 10 min)
+    style: str = "bar"  # ring | bar | events
+
+
+def series(samples, key):
+    return [x.get(key) for x in samples]
+
+
+def metrics(store):
     now = time.time()
     with store.lock:
         samples = list(store.samples)
         gpu = dict(store.gpu)
+        hot = [t for dq in store.hotplugs.values() for t in dq if t >= now - 600]
         hot_min = max([sum(1 for t in dq if t >= now - 60) for dq in store.hotplugs.values()] or [0])
-        hot10 = sum(1 for dq in store.hotplugs.values() for t in dq if t >= now - 600)
-        usb = Counter(e[2] for e in store.usb_events if e[0] >= now - 600)
+        usb = [(e[0], e[2]) for e in store.usb_events if e[0] >= now - 600]
     if not samples:
         return []
     recent, minute, last = samples[-10:], samples[-60:], samples[-1]
-    rows = []
+    out = []
+
+    def add(**kw):
+        out.append(Metric(**kw))
+
+    # ring gauges
     cpu_wait = avg(recent, "cpu_wait") or 0
-    rows.append(("CPU", f"{last['cpu']:.0f}% busy · programs waited {cpu_wait:.1f}%", last["cpu"] / 100,
-                 level_for(cpu_wait, *T["cpu_wait"])))
-    total, avail = last.get("mem_total") or 1, last.get("mem_avail") or 0
-    free_pct = 100 * avail / total
-    lvl = "bad" if free_pct <= T["ram_free"][1] else "warn" if free_pct <= T["ram_free"][0] else "ok"
-    rows.append(("RAM available", f"{fmt_bytes(avail)} of {fmt_bytes(total)}", 1 - avail / total, lvl))
-    swin, swout = avg(recent, "swpin") or 0, avg(recent, "swpout") or 0
-    if last.get("swap_total"):
-        pct = 100 * last["swap_used"] / last["swap_total"]
-        rows.append(("Swap used · disk in/out",
-                     f"{fmt_bytes(last['swap_used'])} of {fmt_bytes(last['swap_total'])} · {swin:.1f}/{swout:.1f} MB/s",
-                     pct / 100, worst(level_for(pct, *T["swap_used"]), level_for(swin, *T["swap_in"]))))
-    else:
-        rows.append(("Swap used · disk in/out", "no swap", 0, "ok"))
-    mem_wait = avg(recent, "mem_wait") or 0
-    rows.append(("Waiting for memory", f"{mem_wait:.1f}% of the time", min(1, mem_wait / 20), level_for(mem_wait, *T["mem_wait"])))
-    io_wait, io_full = avg(recent, "io_wait") or 0, avg(recent, "io_full") or 0
-    rows.append(("Waiting for disk", f"{io_wait:.1f}% (all stuck {io_full:.1f}%)", io_wait / 100, level_for(io_full, *T["io_full"])))
     temp = last.get("cpu_temp")
-    rows.append(("CPU temperature", f"{temp:.0f} °C" if temp is not None else "unknown", (temp or 0) / 100,
-                 level_for(temp, *T["cpu_temp"])))
-    if gpu and now - gpu.get("ts", 0) < 10:
-        util, gtemp = gpu.get("util") or 0, gpu.get("temp") or 0
+    add(key="cpu", label="CPU", jp="プロセッサ", text=f"{last['cpu']:.0f}%",
+        sub=(f"{temp:.0f} °C · waited {cpu_wait:.1f}%" if temp is not None else f"waited {cpu_wait:.1f}%"),
+        level=level_for(cpu_wait, *T["cpu_wait"]), value=last["cpu"], peak=peak(minute, "cpu"),
+        history=series(minute, "cpu"), style="ring")
+    gpu_ok = bool(gpu) and now - gpu.get("ts", 0) < 10
+    throttling, vram_pct, gtemp = False, None, None
+    if gpu_ok:
+        util, gtemp = gpu.get("util") or 0, gpu.get("temp")
         used, tot = gpu.get("mem_used") or 0, gpu.get("mem_total") or 0
-        vram_pct = 100 * used / tot if tot else 0
+        vram_pct = 100 * used / tot if tot else None
         throttling = any(gpu.get(k) for k in ("hw_thermal", "sw_thermal", "hw_slowdown", "power_brake"))
         lvl = worst(level_for(gtemp, *T["gpu_temp"]), level_for(vram_pct, *T["vram"]), "bad" if throttling else "ok")
-        text = f"{util:.0f}% · {gtemp:.0f} °C · VRAM {used / 1024:.1f}/{tot / 1024:.0f} GB" + (" · THROTTLING" if throttling else "")
-        rows.append(("GPU", text, util / 100, lvl))
+        add(key="gpu", label="GPU", jp="グラフィックス", text=f"{util:.0f}%",
+            sub=f"VRAM {used / 1024:.1f} of {tot / 1024:.0f} GB" + (" · THROTTLING" if throttling else ""),
+            level=lvl, value=util, peak=peak(minute, "gpu_util"), history=series(minute, "gpu_util"), style="ring")
     else:
-        rows.append(("GPU", "no data", 0, "ok"))
-    sys_lag = peak(minute, "sys_lag") or 0
+        add(key="gpu", label="GPU", jp="グラフィックス", text="—", sub="no data (needs nvidia-smi)", level="ok", style="ring")
+    total, avail = last.get("mem_total") or 1, last.get("mem_avail") or 0
+    used_pct = 100 - 100 * avail / total
+    add(key="ram", label="RAM", jp="メモリ", text=f"{used_pct:.0f}%", sub=f"{fmt_bytes(avail)} free of {fmt_bytes(total)}",
+        level=level_for(used_pct, 100 - T["ram_free"][0], 100 - T["ram_free"][1]), value=used_pct,
+        warn=100 - T["ram_free"][0], bad=100 - T["ram_free"][1], peak=peak(minute, "ram_used"),
+        history=series(minute, "ram_used"), style="ring")
+    if last.get("swap_total"):
+        pct = 100 * last["swap_used"] / last["swap_total"]
+        add(key="swap", label="SWAP", jp="スワップ", text=f"{pct:.0f}%",
+            sub=f"{fmt_bytes(last['swap_used'])} of {fmt_bytes(last['swap_total'])}",
+            level=level_for(pct, *T["swap_used"]), value=pct, warn=T["swap_used"][0], bad=T["swap_used"][1],
+            peak=peak(minute, "swap_pct"), history=series(minute, "swap_pct"), style="ring")
+    else:
+        add(key="swap", label="SWAP", jp="スワップ", text="—", sub="no swap", level="ok", style="ring")
+
+    # LED bar tiles
+    add(key="cpu_wait", label="WAIT · CPU", jp="CPU待ち", text=f"{cpu_wait:.1f}%", sub="time spent waiting for a core",
+        level=level_for(cpu_wait, *T["cpu_wait"]), value=cpu_wait, scale=60, warn=T["cpu_wait"][0], bad=T["cpu_wait"][1],
+        peak=peak(minute, "cpu_wait"), history=series(minute, "cpu_wait"))
+    mem_wait = avg(recent, "mem_wait") or 0
+    add(key="mem_wait", label="WAIT · MEMORY", jp="メモリ待ち", text=f"{mem_wait:.1f}%", sub="waiting for RAM / swap",
+        level=level_for(mem_wait, *T["mem_wait"]), value=mem_wait, scale=20, warn=T["mem_wait"][0], bad=T["mem_wait"][1],
+        peak=peak(minute, "mem_wait"), history=series(minute, "mem_wait"))
+    io_wait, io_full = avg(recent, "io_wait") or 0, avg(recent, "io_full") or 0
+    add(key="io_full", label="WAIT · DISK", jp="ディスク待ち", text=f"{io_full:.1f}%",
+        sub=f"all stuck · some {io_wait:.1f}%", level=level_for(io_full, *T["io_full"]), value=io_full, scale=30,
+        warn=T["io_full"][0], bad=T["io_full"][1], peak=peak(minute, "io_full"), history=series(minute, "io_full"))
+    swin, swout = avg(recent, "swpin") or 0, avg(recent, "swpout") or 0
+    add(key="swpin", label="SWAP READS", jp="スワップ読込", text=f"{swin:.1f} MB/s", sub=f"writes {swout:.1f} MB/s",
+        level=level_for(swin, *T["swap_in"]), value=swin, scale=40, warn=T["swap_in"][0], bad=T["swap_in"][1],
+        peak=peak(minute, "swpin"), history=series(minute, "swpin"))
+    add(key="cpu_temp", label="CPU TEMP", jp="CPU温度", text=f"{temp:.0f} °C" if temp is not None else "—",
+        sub="slows down near 95 °C", level=level_for(temp, *T["cpu_temp"]), value=temp, scale=100,
+        warn=T["cpu_temp"][0], bad=T["cpu_temp"][1], peak=peak(minute, "cpu_temp"), history=series(minute, "cpu_temp"))
+    add(key="gpu_temp", label="GPU TEMP", jp="GPU温度", text=f"{gtemp:.0f} °C" if gtemp is not None else "—",
+        sub="THROTTLING" if throttling else (f"VRAM {vram_pct:.0f}% full" if vram_pct is not None else "no data"),
+        level=worst(level_for(gtemp, *T["gpu_temp"]), "bad" if throttling else "ok"), value=gtemp, scale=100,
+        warn=T["gpu_temp"][0], bad=T["gpu_temp"][1], peak=peak(minute, "gpu_temp"), history=series(minute, "gpu_temp"))
+    sys_lag = (peak(minute, "sys_lag") or 0) * 1000
     scr = peak(minute, "scr_lag")
-    screen = "only measured in the window" if scr is None else f"{scr * 1000:.0f} ms"
-    stall = max(sys_lag, scr or 0)
-    rows.append(("Worst stall in 1 min", f"system {sys_lag * 1000:.0f} ms · screen {screen}", min(1, stall),
-                 level_for(stall, *T["freeze"])))
-    rows.append(("Monitor re-detections (10 min)", f"{hot10}", min(1, hot_min / T["hotplug"][1]), level_for(hot_min, *T["hotplug"])))
-    lvl = "bad" if usb["error"] else level_for(usb["disconnect"], *T["usb_drop"])
-    rows.append(("USB disconnects / errors (10 min)", f"{usb['disconnect']} / {usb['error']}",
-                 min(1, (usb["disconnect"] + usb["error"]) / 5), lvl))
-    return rows
+    worst_ms = max(sys_lag, (scr or 0) * 1000)
+    screen = "screen n/a" if scr is None else f"screen {scr * 1000:.0f} ms"
+    add(key="freeze", label="WORST FREEZE", jp="フリーズ", text=f"{worst_ms:.0f} ms",
+        sub=f"sys {sys_lag:.0f} · {screen}", level=level_for(worst_ms / 1000, *T["freeze"]),
+        value=last.get("stall_ms") or 0, scale=1500, warn=T["freeze"][0] * 1000, bad=T["freeze"][1] * 1000,
+        peak=worst_ms, history=series(minute, "stall_ms"))
+    add(key="monitor", label="MONITOR", jp="モニター", text=f"{hot_min}/min", sub=f"{len(hot)} in the last 10 min",
+        level=level_for(hot_min, *T["hotplug"]), value=hot_min, scale=30, warn=T["hotplug"][0], bad=T["hotplug"][1],
+        events=[(t, "warn") for t in hot], style="events")
+    disc, err = sum(1 for _, k in usb if k == "disconnect"), sum(1 for _, k in usb if k == "error")
+    add(key="usb", label="USB", jp="USB", text=f"{disc} / {err}", sub="drops / errors in 10 min",
+        level="bad" if err else level_for(disc, *T["usb_drop"]), value=disc + err, scale=6,
+        warn=T["usb_drop"][0], bad=T["usb_drop"][1],
+        events=[(t, {"error": "bad", "disconnect": "warn"}.get(k, "info")) for t, k in usb], style="events")
+    return out
 
 
 def active_issues(store):
@@ -1247,9 +1315,9 @@ def build_report(store):
         out.append(f"  {GLYPH[i.level]} {i.title} — {i.summary}")
         out.append(f"      {i.detail}")
     out += ["", "Right now:"]
-    for label, value, _, level in metric_rows(store):
-        mark = "" if level == "ok" else f"  {GLYPH[level]}"
-        out.append(f"  {label:<34} {value}{mark}")
+    for m in metrics(store):
+        mark = "" if m.level in ("ok", "info") else f"  {GLYPH[m.level]}"
+        out.append(f"  {m.label:<14} {m.text:<10} {m.sub}{mark}")
     with store.lock:
         top = {k: list(v) for k, v in store.top.items()}
         hot = {o: list(dq) for o, dq in store.hotplugs.items()}
@@ -1295,33 +1363,34 @@ def start_watchers(store):
         cls(store).start()
 
 
-# ----------------------------------------------------------------------------- window
+# ----------------------------------------------------------------------------- window (neon red cyberpunk theme)
+
+try:
+    import cairo
+except ImportError:
+    cairo = None
+
+C = {
+    "bg": "#0b0608",  # window
+    "panel": "#140a0e",  # cards
+    "panel2": "#1d0c13",  # tooltips, hovered things
+    "red": "#e8132b",  # frames, headings, the title block
+    "text": "#f2e9e4",
+    "muted": "#a89a96",
+    "dim": "#6b5d5a",
+}
+SERIES = [("cpu_wait", "CPU", "#5a8cff"), ("mem_wait", "MEMORY", "#f0449a"), ("io_wait", "DISK", "#7fb020")]
+TITLE_FONT = "Noto Sans CJK JP, DejaVu Sans Condensed, Sans"
+MONO_FONT = "Cascadia Mono, Fira Code, Ubuntu Sans Mono, DejaVu Sans Mono, Monospace"
+BODY_FONT = "Ubuntu Sans, Noto Sans, DejaVu Sans, Sans"
 
 
 def hex_rgb(h):
     return tuple(int(h[i : i + 2], 16) / 255 for i in (1, 3, 5))
 
 
-CSS = b"""
-.lm-headline { font-size: 150%; font-weight: bold; }
-.lm-section { font-weight: bold; }
-.lm-dim { opacity: 0.72; }
-.lm-banner { border-radius: 8px; }
-.lm-banner-ok { background-color: alpha(#0aac23, 0.14); }
-.lm-banner-info { background-color: alpha(#338ced, 0.14); }
-.lm-banner-warn { background-color: alpha(#f0a000, 0.20); }
-.lm-banner-bad { background-color: alpha(#dc3c3d, 0.22); }
-.lm-card { border-radius: 6px; }
-.lm-card-info { background-color: alpha(#338ced, 0.12); }
-.lm-card-warn { background-color: alpha(#f0a000, 0.16); }
-.lm-card-bad { background-color: alpha(#dc3c3d, 0.18); }
-levelbar trough { min-height: 8px; }
-levelbar block { min-height: 8px; }
-levelbar.lm-ok block.filled { background-color: #0aac23; background-image: none; border-color: transparent; }
-levelbar.lm-info block.filled { background-color: #338ced; background-image: none; border-color: transparent; }
-levelbar.lm-warn block.filled { background-color: #f0a000; background-image: none; border-color: transparent; }
-levelbar.lm-bad block.filled { background-color: #dc3c3d; background-image: none; border-color: transparent; }
-"""
+def rgba(h, a=1.0):
+    return (*hex_rgb(h), a)
 
 
 def esc(text):
@@ -1332,99 +1401,649 @@ def glyph_markup(level):
     return f'<span foreground="{STATUS_COLOR[level]}">{GLYPH[level]}</span>'
 
 
-def section(title):
+def font(family, px, weight=None):
+    desc = Pango.FontDescription()
+    desc.set_family(family)
+    desc.set_absolute_size(px * Pango.SCALE)
+    if weight is not None:
+        desc.set_weight(weight)
+    return desc
+
+
+def spaced(text, color, spacing=1.5):
+    """Letter-spaced uppercase markup, the HUD label style."""
+    return f'<span letter_spacing="{int(spacing * 1024)}" foreground="{color}">{esc(text)}</span>'
+
+
+def zone(m, pos):
+    """Colour zone of a position on a gauge: its own thresholds, else the metric's level."""
+    if m.bad is not None and pos >= m.bad:
+        return "bad"
+    if m.warn is not None and pos >= m.warn:
+        return "warn"
+    if m.warn is None and m.level in ("warn", "bad"):
+        return m.level
+    return "ok"
+
+
+def level_color(level):
+    return STATUS_COLOR[level] if level in ("warn", "bad") else C["text"]
+
+
+def draw_text(cr, widget, x, y, text, desc, color, align="left", width=None, markup=False):
+    layout = widget.create_pango_layout(None)
+    layout.set_font_description(desc)
+    if markup:
+        layout.set_markup(text, -1)
+    else:
+        layout.set_text(text, -1)
+    if width is not None:
+        layout.set_width(int(max(1, width) * Pango.SCALE))
+        layout.set_ellipsize(Pango.EllipsizeMode.END)
+        if align == "right":
+            layout.set_alignment(Pango.Alignment.RIGHT)
+            x -= width
+        elif align == "center":
+            layout.set_alignment(Pango.Alignment.CENTER)
+            x -= width / 2
+    w, h = layout.get_pixel_size()
+    if width is None:
+        x = x - w if align == "right" else x - w / 2 if align == "center" else x
+    cr.set_source_rgba(*color)
+    cr.move_to(x, y)
+    PangoCairo.show_layout(cr, layout)
+    return w, h
+
+
+def panel(cr, w, h, cut=10, accent=True):
+    """A card with two cut corners, faint scanlines and a bright corner bracket."""
+
+    def path():
+        cr.new_path()
+        cr.move_to(cut + 0.5, 0.5)
+        cr.line_to(w - 0.5, 0.5)
+        cr.line_to(w - 0.5, h - cut - 0.5)
+        cr.line_to(w - cut - 0.5, h - 0.5)
+        cr.line_to(0.5, h - 0.5)
+        cr.line_to(0.5, cut + 0.5)
+        cr.close_path()
+
+    path()
+    cr.set_source_rgba(*rgba(C["panel"], 0.96))
+    cr.fill_preserve()
+    cr.save()
+    cr.clip()
+    cr.set_source_rgba(1, 1, 1, 0.018)
+    for y in range(1, int(h), 3):
+        cr.rectangle(0, y, w, 1)
+    cr.fill()
+    cr.restore()
+    path()
+    cr.set_line_width(1)
+    cr.set_source_rgba(*rgba(C["red"], 0.32))
+    cr.stroke()
+    if accent:
+        cr.set_line_width(2)
+        cr.set_source_rgba(*rgba(C["red"], 0.95))
+        cr.move_to(1, cut + 10)
+        cr.line_to(1, cut)
+        cr.line_to(cut, 1)
+        cr.line_to(cut + 14, 1)
+        cr.stroke()
+
+
+def sparkline(cr, x, y, w, h, values, scale, color, warn=None):
+    """Last 60 seconds, newest on the right, on the gauge's own fixed scale."""
+    if warn is not None and 0 < warn < scale:
+        yy = round(y + h - warn / scale * h) + 0.5
+        cr.set_dash([2, 3])
+        cr.set_line_width(1)
+        cr.set_source_rgba(*rgba(STATUS_COLOR["warn"], 0.45))
+        cr.move_to(x, yy)
+        cr.line_to(x + w, yy)
+        cr.stroke()
+        cr.set_dash([])
+    values = values or []
+    pts = [(i, v) for i, v in enumerate(values) if v is not None]
+    if len(pts) < 2 or not scale:
+        return
+
+    def X(i):
+        return x + w * (i + 60 - len(values)) / 59
+
+    def Y(v):
+        return y + h - max(0.0, min(v, scale)) / scale * h
+
+    cr.move_to(X(pts[0][0]), y + h)
+    for i, v in pts:
+        cr.line_to(X(i), Y(v))
+    cr.line_to(X(pts[-1][0]), y + h)
+    cr.close_path()
+    cr.set_source_rgba(*rgba(color, 0.16))
+    cr.fill()
+    cr.move_to(X(pts[0][0]), Y(pts[0][1]))
+    for i, v in pts[1:]:
+        cr.line_to(X(i), Y(v))
+    cr.set_line_width(1.5)
+    cr.set_line_join(1)
+    cr.set_source_rgba(*rgba(color, 0.95))
+    cr.stroke()
+
+
+class RingGauge(Gtk.DrawingArea if Gtk else object):
+    """Segmented 270° ring with peak hold, threshold ticks and a 60 s graph in the opening."""
+
+    SEGMENTS = 40
+
+    def __init__(self):
+        super().__init__()
+        self.metric = None
+        self.set_size_request(166, 156)
+        self.connect("draw", self.on_draw)
+
+    def update(self, m):
+        self.metric = m
+        self.set_tooltip_text(f"{m.label}: {m.text} — {m.sub}")
+        self.queue_draw()
+
+    def on_draw(self, widget, cr):
+        W, H = self.get_allocated_width(), self.get_allocated_height()
+        panel(cr, W, H)
+        m = self.metric
+        if not m:
+            return
+        draw_text(cr, self, 12, 7, spaced(m.label, C["red"]), font(TITLE_FONT, 12, Pango.Weight.HEAVY), (1, 1, 1, 1), markup=True)
+        draw_text(cr, self, W - 10, 9, m.jp, font(TITLE_FONT, 9), rgba(C["dim"]), align="right")
+        r = min(W - 34, H - 56) / 2
+        cx, cy = W / 2, 24 + r + 6
+        n, start, sweep, gap = self.SEGMENTS, 135.0, 270.0, 1.6
+        seg = sweep / n
+        lit = round((m.value or 0) / m.scale * n) if m.value is not None else 0
+        for i in range(n):
+            a0, a1 = math.radians(start + i * seg), math.radians(start + (i + 1) * seg - gap)
+            color = STATUS_COLOR[zone(m, (i + 0.5) / n * m.scale)]
+            cr.new_path()
+            cr.arc(cx, cy, r, a0, a1)
+            if i < lit:
+                cr.set_line_width(16)
+                cr.set_source_rgba(*rgba(color, 0.12))
+                cr.stroke_preserve()
+                cr.set_line_width(9)
+                cr.set_source_rgba(*rgba(color, 1))
+                cr.stroke()
+            else:
+                cr.set_line_width(9)
+                cr.set_source_rgba(*rgba(color, 0.11))
+                cr.stroke()
+
+        def tick(value, inner, outer, color, width):
+            a = math.radians(start + min(max(value / m.scale, 0), 1) * sweep)
+            cr.move_to(cx + inner * math.cos(a), cy + inner * math.sin(a))
+            cr.line_to(cx + outer * math.cos(a), cy + outer * math.sin(a))
+            cr.set_line_width(width)
+            cr.set_source_rgba(*color)
+            cr.stroke()
+
+        for limit, lvl in ((m.warn, "warn"), (m.bad, "bad")):
+            if limit is not None:
+                tick(limit, r + 7, r + 12, rgba(STATUS_COLOR[lvl], 0.9), 2)
+        if m.peak is not None:
+            tick(m.peak, r - 7, r + 7, (1, 1, 1, 0.85), 2)
+        draw_text(cr, self, cx, cy - 22, m.text, font(MONO_FONT, 27, Pango.Weight.BOLD), rgba(level_color(m.level)), align="center")
+        color = STATUS_COLOR[zone(m, m.value or 0)]
+        sparkline(cr, cx - r * 0.62, cy + r * 0.32, r * 1.24, r * 0.42, m.history, m.scale, color)
+        draw_text(cr, self, cx, H - 21, m.sub, font(BODY_FONT, 11), rgba(C["muted"]), align="center", width=W - 16)
+
+
+class MetricTile(Gtk.DrawingArea if Gtk else object):
+    """LED segment bar (zones printed faintly, lit up to the value, peak hold) plus a 60 s graph or event strip."""
+
+    def __init__(self):
+        super().__init__()
+        self.metric = None
+        self.set_size_request(222, 78)
+        self.connect("draw", self.on_draw)
+
+    def update(self, m):
+        self.metric = m
+        self.set_tooltip_text(f"{m.label}: {m.text} — {m.sub}")
+        self.queue_draw()
+
+    def on_draw(self, widget, cr):
+        W, H = self.get_allocated_width(), self.get_allocated_height()
+        panel(cr, W, H)
+        m = self.metric
+        if not m:
+            return
+        pad = 11
+        lw, _ = draw_text(cr, self, pad, 5, spaced(m.label, C["red"], 1.2), font(TITLE_FONT, 11, Pango.Weight.HEAVY),
+                          (1, 1, 1, 1), markup=True)
+        draw_text(cr, self, pad + lw + 8, 6, m.jp, font(TITLE_FONT, 9), rgba(C["dim"]))
+        if m.level in ("warn", "bad"):
+            draw_text(cr, self, W - pad, 3, GLYPH[m.level], font(BODY_FONT, 13, Pango.Weight.BOLD),
+                      rgba(STATUS_COLOR[m.level]), align="right")
+        vw, _ = draw_text(cr, self, pad, 17, m.text, font(MONO_FONT, 20, Pango.Weight.BOLD), rgba(level_color(m.level)))
+        draw_text(cr, self, W - pad, 24, m.sub, font(BODY_FONT, 10.5), rgba(C["muted"]), align="right",
+                  width=W - 2 * pad - vw - 10)
+        self.led_bar(cr, pad, 46, W - 2 * pad, 8, m)
+        if m.style == "events":
+            self.event_strip(cr, pad, 58, W - 2 * pad, H - 58 - 6, m.events or [])
+        else:
+            sparkline(cr, pad, 58, W - 2 * pad, H - 58 - 6, m.history, m.scale,
+                      STATUS_COLOR[zone(m, m.value or 0)], warn=m.warn)
+
+    def led_bar(self, cr, x, y, w, h, m):
+        gap = 2
+        n = max(8, int((w + gap) / 7))
+        seg_w = (w - gap * (n - 1)) / n
+        lit = round(min(m.value or 0, m.scale) / m.scale * n) if m.value else 0
+        peak_i = min(n - 1, int((m.peak or 0) / m.scale * n)) if m.peak else None
+        for i in range(n):
+            color = STATUS_COLOR[zone(m, (i + 0.5) / n * m.scale)]
+            sx = x + i * (seg_w + gap)
+            if i < lit:
+                cr.set_source_rgba(*rgba(color, 0.2))
+                cr.rectangle(sx - 1, y - 2, seg_w + 2, h + 4)
+                cr.fill()
+                cr.set_source_rgba(*rgba(color, 1))
+            elif i == peak_i:
+                cr.set_source_rgba(*rgba(color, 0.75))
+            else:
+                cr.set_source_rgba(*rgba(color, 0.12))
+            cr.rectangle(sx, y, seg_w, h)
+            cr.fill()
+
+    def event_strip(self, cr, x, y, w, h, events):
+        now = time.time()
+        small = font(MONO_FONT, 8)
+        lw, lh = draw_text(cr, self, x, y + h - 10, "−10m", small, rgba(C["dim"]))
+        rw, _ = draw_text(cr, self, x + w, y + h - 10, "now", small, rgba(C["dim"]), align="right")
+        x, w = x + lw + 6, w - lw - rw - 12
+        cr.set_source_rgba(*rgba(C["dim"], 0.7))
+        cr.rectangle(x, y + h - 1, w, 1)
+        cr.fill()
+        for ts, lvl in events:
+            xx = x + (ts - (now - 600)) / 600 * w
+            cr.set_source_rgba(*rgba(STATUS_COLOR[lvl], 0.9))
+            cr.rectangle(xx - 1, y + 3, 2, h - 4)
+            cr.fill()
+
+
+class TopApps(Gtk.DrawingArea if Gtk else object):
+    """htop-style per-app bars, coloured like the matching chart line (CPU / memory / disk)."""
+
+    GROUPS = (("cpu", "CPU", "プロセッサ", "#5a8cff"), ("ram", "RAM", "メモリ", "#f0449a"), ("io", "DISK", "ディスク", "#7fb020"))
+
+    def __init__(self):
+        super().__init__()
+        self.top, self.mem_total = {"cpu": [], "ram": [], "io": []}, 0
+        self.set_size_request(-1, 262)
+        self.connect("draw", self.on_draw)
+
+    def update(self, top, mem_total):
+        self.top, self.mem_total = top, mem_total
+        self.queue_draw()
+
+    def on_draw(self, widget, cr):
+        W, H = self.get_allocated_width(), self.get_allocated_height()
+        panel(cr, W, H)
+        y, pad = 8, 12
+        name_w, val_w = W * 0.36, 74
+        for key, title, jp, color in self.GROUPS:
+            tw, _ = draw_text(cr, self, pad, y, spaced(title, C["red"], 1.2), font(TITLE_FONT, 11, Pango.Weight.HEAVY),
+                              (1, 1, 1, 1), markup=True)
+            draw_text(cr, self, pad + tw + 8, y + 1, jp, font(TITLE_FONT, 9), rgba(C["dim"]))
+            y += 18
+            items = self.top.get(key) or []
+            if key == "cpu":
+                items, scale, fmt = [i for i in items if i[1] >= 1], max([100] + [v for _, v in items]), lambda v: f"{v:.0f}%"
+            elif key == "ram":
+                items, scale, fmt = [i for i in items if i[1] >= 50 * MB], self.mem_total or 1, fmt_bytes
+            else:
+                items, scale, fmt = [i for i in items if i[1] >= 0.1 * MB], max([20 * MB] + [v for _, v in items]), \
+                    lambda v: f"{v / MB:.1f} MB/s"
+            if not items:
+                draw_text(cr, self, pad, y, "— nothing notable", font(BODY_FONT, 11), rgba(C["dim"]))
+                y += 17
+            for name, v in items[:4]:
+                draw_text(cr, self, pad, y, name, font(MONO_FONT, 11), rgba(C["text"]), width=name_w)
+                bx, bw = pad + name_w + 8, W - 2 * pad - name_w - val_w - 16
+                cr.set_source_rgba(*rgba(color, 0.14))
+                cr.rectangle(bx, y + 5, bw, 6)
+                cr.fill()
+                cr.set_source_rgba(*rgba(color, 1))
+                cr.rectangle(bx, y + 5, max(2, bw * min(v / scale, 1)), 6)
+                cr.fill()
+                draw_text(cr, self, W - pad, y, fmt(v), font(MONO_FONT, 11), rgba(C["muted"]), align="right")
+                y += 17
+            y += 7
+
+
+class HeaderBanner(Gtk.DrawingArea if Gtk else object):
+    """Red title block, a light-trail line, the verdict, and a clock."""
+
+    def __init__(self, started):
+        super().__init__()
+        self.started = started
+        self.level, self.headline, self.sub, self.freeze = "ok", "", "", ""
+        self.set_size_request(-1, 66)
+        self.connect("draw", self.on_draw)
+
+    def update(self, level, headline, sub, freeze):
+        self.level, self.headline, self.sub, self.freeze = level, headline, sub, freeze
+        self.set_tooltip_text("\n".join(x for x in (headline, sub, freeze) if x))
+        self.queue_draw()
+
+    def on_draw(self, widget, cr):
+        W, H = self.get_allocated_width(), self.get_allocated_height()
+        cr.set_source_rgba(*rgba(C["panel"], 0.96))
+        cr.rectangle(0, 0, W, H)
+        cr.fill()
+        bw = 262
+        cr.move_to(0, 0)
+        cr.line_to(bw, 0)
+        cr.line_to(bw - 24, H)
+        cr.line_to(0, H)
+        cr.close_path()
+        cr.set_source_rgba(*rgba(C["red"]))
+        cr.fill()
+        cr.set_source_rgba(0, 0, 0, 0.12)  # scanlines over the red block
+        for y in range(1, H, 3):
+            cr.rectangle(0, y, bw, 1)
+        cr.fill()
+        draw_text(cr, self, 16, 4, spaced("LAG MONITOR", "#ffffff", 2.5), font(TITLE_FONT, 25, Pango.Weight.HEAVY),
+                  (1, 1, 1, 1), markup=True)
+        draw_text(cr, self, 18, 40, "ラグ監視 // SYSTEM WATCH", font(TITLE_FONT, 11, Pango.Weight.BOLD), (0.1, 0.0, 0.02, 0.85))
+        if cairo:  # red light trail along the bottom edge
+            grad = cairo.LinearGradient(bw - 24, 0, W, 0)
+            grad.add_color_stop_rgba(0, *rgba(C["red"], 1))
+            grad.add_color_stop_rgba(1, *rgba(C["red"], 0))
+            cr.set_source(grad)
+            cr.rectangle(bw - 24, H - 3, W - bw + 24, 2)
+            cr.fill()
+        color = STATUS_COLOR[self.level] if self.level in ("warn", "bad") else STATUS_COLOR["ok"]
+        alpha = 0.6 + 0.4 * abs(math.sin(time.time() * 3)) if self.level == "bad" else 1.0
+        x0, right = bw + 6, 190
+        draw_text(cr, self, x0, 5, f"{GLYPH[self.level if self.level != 'info' else 'ok']}  {self.headline.upper()}",
+                  font(TITLE_FONT, 19, Pango.Weight.HEAVY), rgba(color, alpha), width=W - x0 - right)
+        draw_text(cr, self, x0, 32, self.sub, font(BODY_FONT, 12), rgba(C["text"], 0.85), width=W - x0 - right)
+        draw_text(cr, self, x0, 48, self.freeze, font(BODY_FONT, 11), rgba(C["muted"]), width=W - x0 - right)
+        draw_text(cr, self, W - 14, 6, datetime.now().strftime("%H:%M:%S"), font(MONO_FONT, 24, Pango.Weight.BOLD),
+                  rgba(C["text"]), align="right")
+        draw_text(cr, self, W - 14, 40, f"WATCHING SINCE {fmt_clock(self.started)}", font(MONO_FONT, 10), rgba(C["dim"]),
+                  align="right")
+
+
+class Timeline(Gtk.DrawingArea if Gtk else object):
+    """Last 3 minutes: how much of the time programs waited, plus freeze / monitor / USB markers. Hover for values."""
+
+    def __init__(self, store):
+        super().__init__()
+        self.store = store
+        self.hover_x = None
+        self.set_size_request(-1, 136)
+        self.add_events(Gdk.EventMask.POINTER_MOTION_MASK | Gdk.EventMask.LEAVE_NOTIFY_MASK)
+        self.connect("draw", self.on_draw)
+        self.connect("motion-notify-event", self.on_hover)
+        self.connect("leave-notify-event", self.on_leave)
+
+    def on_hover(self, _w, event):
+        self.hover_x = event.x
+        self.queue_draw()
+
+    def on_leave(self, *_):
+        self.hover_x = None
+        self.queue_draw()
+
+    def on_draw(self, widget, cr):
+        s = self.store
+        W, H = self.get_allocated_width(), self.get_allocated_height()
+        panel(cr, W, H)
+        small = font(MONO_FONT, 10)
+        red = rgba(STATUS_COLOR["bad"])
+        marker_names = {"F": "freeze", "M": "monitor", "U": "USB"}
+        now = time.time()
+        t0 = now - CHART_SECONDS
+        with s.lock:
+            samples = [x for x in s.samples if x["ts"] >= t0]
+            marks = [(t, "M") for dq in s.hotplugs.values() for t in dq if t >= t0]
+            marks += [(e[0], "U") for e in s.usb_events if e[0] >= t0]
+            marks += [(f[0], "F") for f in s.freezes if f[0] >= t0]
+            marks += [(p[1], "F") for p in s.pending_freezes]
+        marks.sort()
+        tw, _ = draw_text(cr, self, 12, 7, spaced("TIMELINE", C["red"], 1.2), font(TITLE_FONT, 11, Pango.Weight.HEAVY),
+                          (1, 1, 1, 1), markup=True)
+        draw_text(cr, self, 12 + tw + 8, 8, "タイムライン · % of the time programs had to wait", font(BODY_FONT, 10),
+                  rgba(C["dim"]))
+        x = W - 12
+        for letter, name in reversed(list(marker_names.items())):
+            w, _ = draw_text(cr, self, x, 8, name, small, rgba(C["muted"]), align="right")
+            x -= w + 4
+            w, _ = draw_text(cr, self, x, 8, letter, font(MONO_FONT, 10, Pango.Weight.BOLD),
+                             red if letter == "F" else rgba(C["text"]), align="right")
+            x -= w + 12
+        for key, label, color in reversed(SERIES):
+            w, _ = draw_text(cr, self, x, 8, label, small, rgba(C["muted"]), align="right")
+            x -= w + 5
+            cr.set_source_rgba(*rgba(color))
+            cr.rectangle(x - 14, 14, 14, 2)
+            cr.fill()
+            x -= 14 + 12
+
+        pad_l, pad_r, pad_t, pad_b = 44, 12, 40, 20
+        pw, ph = max(10, W - pad_l - pad_r), max(10, H - pad_t - pad_b)
+        vmax = max([x.get(k) or 0 for x in samples for k, _, _ in SERIES] or [0])
+        ymax = next(v for v in (5, 10, 25, 50, 100) if v >= vmax * 1.1 or v == 100)
+
+        def X(ts):
+            return pad_l + (ts - t0) / CHART_SECONDS * pw
+
+        def Y(v):
+            return pad_t + ph - min(v, ymax) / ymax * ph
+
+        cr.set_line_width(1)
+        for frac in (0, 0.5, 1):
+            yy = round(Y(ymax * frac)) + 0.5
+            cr.set_source_rgba(*rgba(C["red"], 0.45 if frac == 0 else 0.14))
+            cr.move_to(pad_l, yy)
+            cr.line_to(pad_l + pw, yy)
+            cr.stroke()
+            draw_text(cr, self, pad_l - 6, yy - 7, f"{ymax * frac:g}%", small, rgba(C["dim"]), "right")
+        for sec in range(CHART_SECONDS, -1, -60):
+            label = "NOW" if sec == 0 else f"−{sec // 60} MIN"
+            align = "right" if sec == 0 else "center" if sec < CHART_SECONDS else "left"
+            draw_text(cr, self, X(now - sec), pad_t + ph + 3, label, small, rgba(C["dim"]), align)
+
+        last_letter = {}
+        cr.set_dash([3, 3])
+        for ts, letter in marks:
+            xx = round(X(ts)) + 0.5
+            color = red if letter == "F" else rgba(C["text"], 0.3)
+            cr.set_source_rgba(*color[:3], 0.75 if letter == "F" else 0.3)
+            cr.move_to(xx, pad_t)
+            cr.line_to(xx, pad_t + ph)
+            cr.stroke()
+            if xx - last_letter.get(letter, -99) > 12:
+                draw_text(cr, self, xx, pad_t - 15, letter, font(MONO_FONT, 9, Pango.Weight.BOLD),
+                          red if letter == "F" else rgba(C["text"], 0.75), "center")
+                last_letter[letter] = xx
+        cr.set_dash([])
+
+        cr.set_line_join(1)
+        for key, _, color in SERIES:
+            pts = [(X(x["ts"]), Y(x[key])) for x in samples if x.get(key) is not None]
+            if len(pts) < 2:
+                continue
+            cr.move_to(*pts[0])
+            for p in pts[1:]:
+                cr.line_to(*p)
+            cr.set_line_width(5)
+            cr.set_source_rgba(*rgba(color, 0.15))
+            cr.stroke_preserve()
+            cr.set_line_width(2)
+            cr.set_source_rgba(*rgba(color))
+            cr.stroke()
+
+        if self.hover_x is None or not samples or not pad_l <= self.hover_x <= pad_l + pw:
+            return
+        ts = t0 + (self.hover_x - pad_l) / pw * CHART_SECONDS
+        smp = min(samples, key=lambda x: abs(x["ts"] - ts))
+        xx = round(X(smp["ts"])) + 0.5
+        cr.set_source_rgba(*rgba(C["text"], 0.5))
+        cr.set_line_width(1)
+        cr.move_to(xx, pad_t)
+        cr.line_to(xx, pad_t + ph)
+        cr.stroke()
+        lines = [fmt_clock(smp["ts"])]
+        for key, label, color in SERIES:
+            if smp.get(key) is None:
+                continue
+            cr.set_source_rgba(*rgba(C["panel"]))
+            cr.arc(xx, Y(smp[key]), 6, 0, 2 * math.pi)
+            cr.fill()
+            cr.set_source_rgba(*rgba(color))
+            cr.arc(xx, Y(smp[key]), 4, 0, 2 * math.pi)
+            cr.fill()
+            lines.append(f"{label.lower()} wait  {smp[key]:5.1f}%")
+        lines.append(f"system stall {smp.get('sys_lag', 0) * 1000:4.0f} ms")
+        if smp.get("scr_lag") is not None:
+            lines.append(f"screen stall {smp['scr_lag'] * 1000:4.0f} ms")
+        near = sorted({marker_names[letter] for t, letter in marks if abs(t - smp["ts"]) <= 1.5})
+        lines += [f"▸ {n}" for n in near]
+        layout = self.create_pango_layout("\n".join(lines))
+        layout.set_font_description(small)
+        w, h = layout.get_pixel_size()
+        bx = xx + 10 if xx + 10 + w + 14 < W else xx - 10 - w - 14
+        by = pad_t
+        cr.set_source_rgba(*rgba(C["panel2"], 0.97))
+        cr.rectangle(bx, by, w + 14, h + 10)
+        cr.fill()
+        cr.set_source_rgba(*rgba(C["red"], 0.8))
+        cr.rectangle(bx + 0.5, by + 0.5, w + 13, h + 9)
+        cr.stroke()
+        cr.set_source_rgba(*rgba(C["text"]))
+        cr.move_to(bx + 7, by + 5)
+        PangoCairo.show_layout(cr, layout)
+
+
+CSS = """
+window.lm-window {
+  background-color: #0b0608;
+  background-image: repeating-linear-gradient(to bottom, rgba(255,255,255,0.016) 0px, rgba(255,255,255,0.016) 1px,
+                                              transparent 1px, transparent 3px);
+  color: #f2e9e4;
+}
+window.lm-window label { color: #f2e9e4; }
+.lm-card { background-color: #170a0f; border-left: 3px solid #ff2d4b; }
+.lm-card-warn { border-left-color: #ffb020; }
+.lm-card-info { border-left-color: #5a8cff; }
+.lm-card-bad { background-color: rgba(255, 45, 75, 0.09); }
+window.lm-window .lm-detail { color: #a89a96; }
+window.lm-window treeview.view {
+  background-color: #0f080b; color: #e9dfdb;
+  font-family: "Cascadia Mono", "Fira Code", "DejaVu Sans Mono", monospace; font-size: 9pt;
+}
+window.lm-window treeview.view:selected { background-color: rgba(232, 19, 43, 0.45); color: #ffffff; }
+window.lm-window treeview.view header button {
+  background-color: #170a0f; background-image: none; color: #e8132b; font-weight: bold;
+  border-color: rgba(232, 19, 43, 0.35); box-shadow: none; text-shadow: none;
+}
+window.lm-window treeview.view header button label { color: #e8132b; }
+window.lm-window scrolledwindow { background-color: #0f080b; border: 1px solid rgba(232, 19, 43, 0.3); }
+window.lm-window .lm-problems { background-color: transparent; }
+window.lm-window scrollbar { background-color: #0b0608; border: none; }
+window.lm-window scrollbar slider { background-color: rgba(232, 19, 43, 0.55); border: none; min-width: 6px; min-height: 6px; }
+window.lm-window button.lm-btn {
+  background-color: transparent; background-image: none; color: #f2e9e4; border: 1px solid rgba(232, 19, 43, 0.75);
+  border-radius: 0; box-shadow: none; text-shadow: none; font-weight: bold; padding: 3px 14px;
+}
+window.lm-window button.lm-btn label { color: #f2e9e4; }
+window.lm-window button.lm-btn:hover { background-color: rgba(232, 19, 43, 0.35); }
+window.lm-window checkbutton label { color: #a89a96; }
+tooltip.background { background-color: #1d0c13; border: 1px solid #e8132b; }
+tooltip label { color: #f2e9e4; }
+"""
+
+
+def section(title, jp):
     label = Gtk.Label(xalign=0)
-    label.set_markup(f"<b>{esc(title)}</b>")
-    label.get_style_context().add_class("lm-section")
+    label.set_markup(f'<span font_family="{TITLE_FONT}" weight="heavy" size="10500">{spaced(title, C["red"], 1.5)}</span>'
+                     f'  <span foreground="{C["dim"]}" size="9000">{esc(jp)}</span>')
     return label
 
 
 class MainWindow(Gtk.ApplicationWindow if Gtk else object):
+    RINGS = ("cpu", "gpu", "ram", "swap")
+    TILES = ("cpu_wait", "mem_wait", "io_full", "swpin", "cpu_temp", "gpu_temp", "freeze", "monitor", "usb")
+
     def __init__(self, app, store):
         super().__init__(application=app, title=APP_NAME)
         self.store = store
-        self.metric_widgets = {}
         self.problem_sig = None
         self.history_sig = None
-        self.hover_x = None
-        self.last_ping = None
-        self.set_default_size(1100, 930)
+        self.set_default_size(1250, 900)
         self.set_icon_name("utilities-system-monitor")
+        self.get_style_context().add_class("lm-window")
+        settings = Gtk.Settings.get_default()
+        if settings:
+            settings.set_property("gtk-application-prefer-dark-theme", True)
         provider = Gtk.CssProvider()
-        provider.load_from_data(CSS)
+        try:
+            provider.load_from_data(CSS.encode())
+        except GLib.Error:  # very old GTK without repeating gradients: drop the scanlines
+            provider.load_from_data(re.sub(r"background-image: repeating-linear-gradient\([^;]*;", "", CSS).encode())
         Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 
-        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-        outer.set_border_width(12)
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        outer.set_border_width(10)
         self.add(outer)
+        self.header = HeaderBanner(store.started)
+        outer.pack_start(self.header, False, False, 0)
 
-        # status banner
-        self.banner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-        self.banner.set_border_width(10)
-        self.banner.get_style_context().add_class("lm-banner")
-        # single-line labels (ellipsized): wrapped labels make GTK 3 ask for a very tall window
-        self.headline = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.END)
-        self.headline.get_style_context().add_class("lm-headline")
-        self.subline = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.END)
-        self.freeze_line = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.END)
-        for label in (self.subline, self.freeze_line):
-            label.get_style_context().add_class("lm-dim")
-        self.banner.pack_start(self.headline, False, False, 0)
-        self.banner.pack_start(self.subline, False, False, 0)
-        self.banner.pack_start(self.freeze_line, False, False, 0)
-        outer.pack_start(self.banner, False, False, 0)
-
-        paned = Gtk.Paned(orientation=Gtk.Orientation.VERTICAL)
-        outer.pack_start(paned, True, True, 0)
-        top = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-        paned.pack1(top, resize=False, shrink=False)
-
-        cols = Gtk.Box(spacing=18)
-        top.pack_start(cols, False, False, 0)
-
-        left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        left.pack_start(section("Right now"), False, False, 0)
-        self.grid = Gtk.Grid(column_spacing=12, row_spacing=3)
-        left.pack_start(self.grid, False, False, 0)
-        cols.pack_start(left, False, False, 0)
+        body = Gtk.Box(spacing=10)
+        outer.pack_start(body, False, False, 0)
+        left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        body.pack_start(left, False, False, 0)
+        rings = Gtk.Box(spacing=8, homogeneous=True)
+        self.rings = {key: RingGauge() for key in self.RINGS}
+        for widget in self.rings.values():
+            rings.pack_start(widget, True, True, 0)
+        left.pack_start(rings, False, False, 0)
+        grid = Gtk.Grid(column_spacing=8, row_spacing=8, column_homogeneous=True)
+        self.tiles = {key: MetricTile() for key in self.TILES}
+        for i, key in enumerate(self.TILES):
+            self.tiles[key].set_hexpand(True)
+            grid.attach(self.tiles[key], i % 3, i // 3, 1, 1)
+        left.pack_start(grid, False, False, 0)
+        self.timeline = Timeline(store)
+        left.pack_start(self.timeline, False, False, 0)
 
         right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        right.pack_start(section("Problems"), False, False, 0)
+        right.set_size_request(400, -1)
+        body.pack_start(right, True, True, 0)
+        right.pack_start(section("PROBLEMS", "問題"), False, False, 0)
         scroller = Gtk.ScrolledWindow()
         scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        scroller.set_min_content_height(170)
+        scroller.set_min_content_height(200)
         self.problems = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.problems.set_border_width(6)
+        self.problems.get_style_context().add_class("lm-problems")
         scroller.add(self.problems)
         right.pack_start(scroller, True, True, 0)
-        right.pack_start(section("Top apps"), False, False, 4)
-        self.top_labels = {}
-        for key, title in (("cpu", "CPU"), ("ram", "RAM"), ("io", "Disk")):
-            label = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.END)
-            self.top_labels[key] = (title, label)
-            right.pack_start(label, False, False, 0)
-        cols.pack_start(right, True, True, 0)
+        right.pack_start(section("TOP APPS", "上位アプリ"), False, False, 2)
+        self.top_apps = TopApps()
+        right.pack_start(self.top_apps, False, False, 0)
 
-        top.pack_start(section(f"Last {CHART_SECONDS // 60} minutes — how much of the time programs had to wait"), False, False, 0)
-        self.chart = Gtk.DrawingArea()
-        self.chart.set_size_request(-1, 160)
-        self.chart.add_events(Gdk.EventMask.POINTER_MOTION_MASK | Gdk.EventMask.LEAVE_NOTIFY_MASK)
-        self.chart.connect("draw", self.draw_chart)
-        self.chart.connect("motion-notify-event", self.on_hover)
-        self.chart.connect("leave-notify-event", self.on_leave)
-        top.pack_start(self.chart, False, False, 0)
-
-        bottom = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        bottom.set_margin_top(8)
         head = Gtk.Box(spacing=12)
-        head.pack_start(section(f"History (last {store.hours} h, newest first)"), False, False, 0)
+        head.pack_start(section(f"LOG · LAST {store.hours} H", "記録"), False, False, 0)
         self.show_info = Gtk.CheckButton(label="Show routine events")
         self.show_info.connect("toggled", lambda *_: self.refresh_history(force=True))
         head.pack_end(self.show_info, False, False, 0)
-        bottom.pack_start(head, False, False, 0)
+        outer.pack_start(head, False, False, 0)
         self.model = Gtk.ListStore(str, str, str, str, str, str)
         tree = Gtk.TreeView(model=self.model)
         tree.set_tooltip_column(5)
-        for title, idx, expand in (("", 0, False), ("Time", 2, False), ("Type", 3, False), ("What happened", 4, True)):
+        for title, idx, expand in (("", 0, False), ("TIME", 2, False), ("TYPE", 3, False), ("WHAT HAPPENED", 4, True)):
             cell = Gtk.CellRendererText()
             if idx == 0:
                 column = Gtk.TreeViewColumn(title, cell, text=0, foreground=1)
@@ -1434,26 +2053,24 @@ class MainWindow(Gtk.ApplicationWindow if Gtk else object):
                 cell.set_property("ellipsize", Pango.EllipsizeMode.END)
                 column.set_expand(True)
             tree.append_column(column)
-        hist_scroll = Gtk.ScrolledWindow()
-        hist_scroll.set_min_content_height(110)
-        hist_scroll.add(tree)
-        bottom.pack_start(hist_scroll, True, True, 0)
-        paned.pack2(bottom, resize=True, shrink=False)
+        hist = Gtk.ScrolledWindow()
+        hist.set_min_content_height(96)
+        hist.add(tree)
+        outer.pack_start(hist, True, True, 0)
 
         footer = Gtk.Box(spacing=8)
-        copy = Gtk.Button(label="Copy report")
-        copy.set_tooltip_text("Copies a text report (status, numbers, top apps, history) to the clipboard")
-        copy.connect("clicked", self.on_copy)
-        footer.pack_start(copy, False, False, 0)
-        open_log = Gtk.Button(label="Open log file")
-        open_log.connect("clicked", self.on_open_log)
-        footer.pack_start(open_log, False, False, 0)
+        for label, tip, handler in (("COPY REPORT", "Copy a text report (status, numbers, top apps, history)", self.on_copy),
+                                    ("OPEN LOG", "Open the log file", self.on_open_log)):
+            button = Gtk.Button(label=label)
+            button.set_tooltip_text(tip)
+            button.get_style_context().add_class("lm-btn")
+            button.connect("clicked", handler)
+            footer.pack_start(button, False, False, 0)
         self.notify_check = Gtk.CheckButton(label="Desktop notification on serious problems")
         self.notify_check.set_active(True)
         self.notify_check.connect("toggled", lambda b: setattr(self.store, "notify", b.get_active()))
-        footer.pack_start(self.notify_check, False, False, 8)
+        footer.pack_start(self.notify_check, False, False, 10)
         self.footer_label = Gtk.Label(xalign=1)
-        self.footer_label.get_style_context().add_class("lm-dim")
         footer.pack_end(self.footer_label, False, False, 0)
         outer.pack_start(footer, False, False, 0)
 
@@ -1462,68 +2079,48 @@ class MainWindow(Gtk.ApplicationWindow if Gtk else object):
             store.lag["screen"] = 0.0
         GLib.timeout_add(500, self.ping_x)
         GLib.timeout_add(1000, self.refresh)
+        GLib.timeout_add(120, self.pulse)
         self.refresh()
 
-    # screen watchdog: a round-trip to the X server; it blocks while Xorg is busy (e.g. re-probing monitors)
     def ping_x(self):
+        """Screen watchdog: a round-trip to the X server; it blocks while Xorg is busy (e.g. re-probing monitors)."""
         t = time.monotonic()
         self.display.sync()
         self.store.report_lag("screen", time.monotonic() - t)
         return True
 
+    def pulse(self):
+        if self.header.level == "bad":
+            self.header.queue_draw()
+        return True
+
     def refresh(self):
         s = self.store
-        for label, value, frac, level in metric_rows(s):
-            if label not in self.metric_widgets:
-                row = len(self.metric_widgets)
-                name = Gtk.Label(label=label, xalign=0)
-                val = Gtk.Label(xalign=0)
-                val.set_width_chars(34)
-                bar = Gtk.LevelBar()
-                bar.set_size_request(110, -1)
-                bar.set_valign(Gtk.Align.CENTER)
-                for off in ("low", "high", "full"):
-                    bar.remove_offset_value(off)
-                self.grid.attach(name, 0, row, 1, 1)
-                self.grid.attach(val, 1, row, 1, 1)
-                self.grid.attach(bar, 2, row, 1, 1)
-                self.metric_widgets[label] = (val, bar)
-                self.grid.show_all()
-            val, bar = self.metric_widgets[label]
-            mark = "" if level == "ok" else f"  {glyph_markup(level)}"
-            val.set_markup(esc(value) + mark)
-            bar.set_value(max(0.0, min(1.0, frac)))
-            ctx = bar.get_style_context()
-            for lv in LEVEL_RANK:
-                ctx.remove_class(f"lm-{lv}")
-            ctx.add_class(f"lm-{level}")
+        ms = {m.key: m for m in metrics(s)}
+        for key, widget in list(self.rings.items()) + list(self.tiles.items()):
+            if key in ms:
+                widget.update(ms[key])
 
         issues = active_issues(s)
         problems = [i for i in issues if i.level in ("warn", "bad")]
-        level = problems[0].level if problems else "ok"
-        ctx = self.banner.get_style_context()
-        for lv in LEVEL_RANK:
-            ctx.remove_class(f"lm-banner-{lv}")
-        ctx.add_class(f"lm-banner-{level}")
         now = time.time()
         with s.lock:
             freezes = [f for f in s.freezes if f[0] >= now - 3600]
+            top = {k: list(v) for k, v in s.top.items()}
+            self_cpu = s.self_cpu
+            mem_total = s.samples[-1].get("mem_total") if s.samples else 0
         if problems:
-            self.headline.set_markup(f"{glyph_markup(level)} {esc('Lagging because: ' + problems[0].title)}")
-            more = f" — and {len(problems) - 1} more problem(s) on the right" if len(problems) > 1 else ""
-            self.subline.set_text(problems[0].summary + more)
+            more = f"  ·  +{len(problems) - 1} more problem(s) on the right" if len(problems) > 1 else ""
+            level, headline, sub = problems[0].level, f"Lagging — {problems[0].title}", problems[0].summary + more
         else:
-            self.headline.set_markup(f"{glyph_markup('ok')} No problems right now")
-            self.subline.set_text(f"Watching since {fmt_clock(s.started)}. Leave this open while you play or work; "
-                                  "when something lags, the cause shows up here and in the history.")
+            level, headline = "ok", "System nominal"
+            sub = "Nothing is slowing the PC down right now. Leave this open while you play or work."
         if freezes:
             ts, kind, secs, cause = freezes[-1]
-            self.freeze_line.set_text(f"Freezes in the last hour: {len(freezes)} — latest at {fmt_clock(ts)}, "
-                                      f"{secs:.2f} s, likely {cause}")
+            freeze = f"Freezes in the last hour: {len(freezes)} · latest {fmt_clock(ts)}, {secs:.2f} s, likely {cause}"
         else:
-            self.freeze_line.set_text("No freezes in the last hour.")
-        for label in (self.headline, self.subline, self.freeze_line):
-            label.set_tooltip_text(label.get_text())
+            freeze = "No freezes in the last hour."
+        self.header.update(level, headline, sub, freeze)
 
         sig = tuple((i.id, i.level, i.summary, i.detail) for i in issues)
         if sig != self.problem_sig:
@@ -1531,34 +2128,35 @@ class MainWindow(Gtk.ApplicationWindow if Gtk else object):
             for child in self.problems.get_children():
                 self.problems.remove(child)
             if not issues:
-                empty = Gtk.Label(label="Nothing wrong right now.", xalign=0)
-                empty.get_style_context().add_class("lm-dim")
-                self.problems.pack_start(empty, False, False, 0)
+                empty = Gtk.Label(xalign=0)
+                empty.set_markup(f'<span font_family="{TITLE_FONT}" weight="heavy" size="16000">'
+                                 f'{spaced("ALL CLEAR", STATUS_COLOR["ok"], 3)}</span>\n'
+                                 f'<span foreground="{C["muted"]}">Nothing is slowing the PC down right now.</span>')
+                self.problems.pack_start(empty, False, False, 4)
             for i in issues:
                 card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
                 card.set_border_width(8)
-                card.get_style_context().add_class("lm-card")
-                card.get_style_context().add_class(f"lm-card-{i.level}")
+                ctx = card.get_style_context()
+                ctx.add_class("lm-card")
+                ctx.add_class(f"lm-card-{i.level}")
                 title = Gtk.Label(xalign=0)
                 title.set_line_wrap(True)
-                title.set_markup(f"{glyph_markup(i.level)} <b>{esc(i.title)}</b> — {esc(i.summary)}")
+                title.set_markup(f"{glyph_markup(i.level)} <b>{esc(i.title)}</b> "
+                                 f'<span foreground="{C["muted"]}">— {esc(i.summary)}</span>')
                 detail = Gtk.Label(label=i.detail, xalign=0)
                 detail.set_line_wrap(True)
-                detail.set_max_width_chars(70)
+                detail.set_max_width_chars(60)
+                detail.get_style_context().add_class("lm-detail")
                 card.pack_start(title, False, False, 0)
                 card.pack_start(detail, False, False, 0)
                 self.problems.pack_start(card, False, False, 0)
             self.problems.show_all()
 
-        with s.lock:
-            top = {k: list(v) for k, v in s.top.items()}
-            self_cpu = s.self_cpu
-        for key, (title, label) in self.top_labels.items():
-            label.set_markup(f"<b>{title}</b>  {esc(fmt_top(top[key], key))}")
-            label.set_tooltip_text(fmt_top(top[key], key))
-        self.footer_label.set_text(f"Lag Monitor itself: {self_cpu:.1f}% CPU")
+        self.top_apps.update(top, mem_total)
+        self.footer_label.set_markup(f'<span font_family="{MONO_FONT}" foreground="{C["dim"]}" size="9000">'
+                                     f"MONITOR LOAD {self_cpu:.1f}% CPU</span>")
         self.refresh_history()
-        self.chart.queue_draw()
+        self.timeline.queue_draw()
         return True
 
     def refresh_history(self, force=False):
@@ -1573,7 +2171,8 @@ class MainWindow(Gtk.ApplicationWindow if Gtk else object):
             rows = [(e.level, e.ts, e.kind, e.label()) for e in events[-2000:]]
         self.model.clear()
         for level, ts, kind, text in reversed(rows):
-            self.model.append([GLYPH[level], STATUS_COLOR[level], fmt_clock(ts), KIND_LABEL.get(kind, kind), text, esc(text)])
+            self.model.append([GLYPH[level], STATUS_COLOR[level], fmt_clock(ts), KIND_LABEL.get(kind, kind).upper(), text,
+                               esc(text)])
 
     def on_copy(self, _button):
         Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text(build_report(self.store), -1)
@@ -1583,159 +2182,6 @@ class MainWindow(Gtk.ApplicationWindow if Gtk else object):
         STATE_DIR.mkdir(parents=True, exist_ok=True)
         LOG_PATH.touch()
         Gio.AppInfo.launch_default_for_uri(LOG_PATH.as_uri(), None)
-
-    def on_hover(self, _area, event):
-        self.hover_x = event.x
-        self.chart.queue_draw()
-
-    def on_leave(self, *_):
-        self.hover_x = None
-        self.chart.queue_draw()
-
-    def draw_chart(self, area, cr):
-        s = self.store
-        width, height = area.get_allocated_width(), area.get_allocated_height()
-        ctx = area.get_style_context()
-        fg = ctx.get_color(Gtk.StateFlags.NORMAL)
-        fgc = (fg.red, fg.green, fg.blue)
-        dark = 0.2126 * fg.red + 0.7152 * fg.green + 0.0722 * fg.blue > 0.5
-        found, bg = ctx.lookup_color("theme_bg_color")
-        bgc = (bg.red, bg.green, bg.blue) if found else ((0.12, 0.12, 0.12) if dark else (1, 1, 1))
-        red = hex_rgb("#dc3c3d")
-        series = [
-            ("cpu_wait", "CPU", hex_rgb("#338ced" if dark else "#257de0")),
-            ("mem_wait", "Memory", hex_rgb("#e76624" if dark else "#f47230")),
-            ("io_wait", "Disk", hex_rgb("#00a888" if dark else "#00b894")),
-        ]
-        marker_names = {"F": "freeze", "M": "monitor re-detected", "U": "USB event"}
-        now = time.time()
-        t0 = now - CHART_SECONDS
-        with s.lock:
-            samples = [x for x in s.samples if x["ts"] >= t0]
-            marks = [(t, "M") for dq in s.hotplugs.values() for t in dq if t >= t0]
-            marks += [(e[0], "U") for e in s.usb_events if e[0] >= t0]
-            marks += [(f[0], "F") for f in s.freezes if f[0] >= t0]
-            marks += [(p[1], "F") for p in s.pending_freezes]
-        marks.sort()
-        font = area.get_pango_context().get_font_description().copy()
-        font.set_size(int(font.get_size() * 0.85))
-
-        def text(x, y, msg, rgba, align="left"):
-            layout = area.create_pango_layout(msg)
-            layout.set_font_description(font)
-            w, h = layout.get_pixel_size()
-            x = x - w if align == "right" else x - w / 2 if align == "center" else x
-            cr.set_source_rgba(*rgba)
-            cr.move_to(x, y)
-            PangoCairo.show_layout(cr, layout)
-            return w, h
-
-        # legend
-        x = 4
-        for _, label, color in series:
-            cr.set_source_rgb(*color)
-            cr.set_line_width(2)
-            cr.move_to(x, 11)
-            cr.line_to(x + 16, 11)
-            cr.stroke()
-            w, _ = text(x + 21, 3, label, (*fgc, 0.85))
-            x += 21 + w + 16
-        x += 8
-        for letter, name in marker_names.items():
-            color = (*red, 1) if letter == "F" else (*fgc, 0.7)
-            w, _ = text(x, 3, letter, color)
-            w2, _ = text(x + w + 4, 3, name, (*fgc, 0.7))
-            x += w + w2 + 18
-
-        pad_l, pad_r, pad_t, pad_b = 40, 10, 42, 20
-        pw, ph = max(10, width - pad_l - pad_r), max(10, height - pad_t - pad_b)
-        vmax = max([x.get(k) or 0 for x in samples for k, _, _ in series] or [0])
-        ymax = next(v for v in (5, 10, 25, 50, 100) if v >= vmax * 1.1 or v == 100)
-
-        def X(ts):
-            return pad_l + (ts - t0) / CHART_SECONDS * pw
-
-        def Y(v):
-            return pad_t + ph - min(v, ymax) / ymax * ph
-
-        cr.set_line_width(1)
-        for frac in (0, 0.5, 1):
-            yy = round(Y(ymax * frac)) + 0.5
-            cr.set_source_rgba(*fgc, 0.28 if frac == 0 else 0.10)
-            cr.move_to(pad_l, yy)
-            cr.line_to(pad_l + pw, yy)
-            cr.stroke()
-            text(pad_l - 6, yy - 8, f"{ymax * frac:g}%", (*fgc, 0.6), "right")
-        for sec in range(CHART_SECONDS, -1, -60):
-            label = "now" if sec == 0 else f"−{sec // 60} min"
-            text(X(now - sec), pad_t + ph + 3, label, (*fgc, 0.6), "right" if sec == 0 else "center" if sec < CHART_SECONDS else "left")
-
-        last_letter = {}
-        cr.set_dash([3, 3])
-        for ts, letter in marks:
-            xx = round(X(ts)) + 0.5
-            color = red if letter == "F" else fgc
-            cr.set_source_rgba(*color, 0.7 if letter == "F" else 0.35)
-            cr.move_to(xx, pad_t)
-            cr.line_to(xx, pad_t + ph)
-            cr.stroke()
-            if xx - last_letter.get(letter, -99) > 12:
-                text(xx, pad_t - 17, letter, (*color, 1 if letter == "F" else 0.75), "center")
-                last_letter[letter] = xx
-        cr.set_dash([])
-
-        cr.set_line_join(1)  # round
-        cr.set_line_width(2)
-        for key, _, color in series:
-            pts = [(X(x["ts"]), Y(x[key])) for x in samples if x.get(key) is not None]
-            if len(pts) < 2:
-                continue
-            cr.set_source_rgb(*color)
-            cr.move_to(*pts[0])
-            for p in pts[1:]:
-                cr.line_to(*p)
-            cr.stroke()
-
-        if self.hover_x is None or not samples or not pad_l <= self.hover_x <= pad_l + pw:
-            return
-        ts = t0 + (self.hover_x - pad_l) / pw * CHART_SECONDS
-        smp = min(samples, key=lambda x: abs(x["ts"] - ts))
-        xx = round(X(smp["ts"])) + 0.5
-        cr.set_source_rgba(*fgc, 0.5)
-        cr.set_line_width(1)
-        cr.move_to(xx, pad_t)
-        cr.line_to(xx, pad_t + ph)
-        cr.stroke()
-        lines = [fmt_clock(smp["ts"])]
-        for key, label, color in series:
-            if smp.get(key) is None:
-                continue
-            cr.set_source_rgb(*bgc)
-            cr.arc(xx, Y(smp[key]), 6, 0, 6.2832)
-            cr.fill()
-            cr.set_source_rgb(*color)
-            cr.arc(xx, Y(smp[key]), 4, 0, 6.2832)
-            cr.fill()
-            lines.append(f"{label} wait: {smp[key]:.1f}%")
-        lines.append(f"System stall: {smp.get('sys_lag', 0) * 1000:.0f} ms")
-        if smp.get("scr_lag") is not None:
-            lines.append(f"Screen stall: {smp['scr_lag'] * 1000:.0f} ms")
-        near = sorted({marker_names[letter] for t, letter in marks if abs(t - smp["ts"]) <= 1.5})
-        lines += [f"• {n}" for n in near]
-        layout = area.create_pango_layout("\n".join(lines))
-        layout.set_font_description(font)
-        w, h = layout.get_pixel_size()
-        bx = xx + 10 if xx + 10 + w + 12 < width else xx - 10 - w - 12
-        by = pad_t + 2
-        cr.set_source_rgba(*bgc, 0.95)
-        cr.rectangle(bx, by, w + 12, h + 10)
-        cr.fill()
-        cr.set_source_rgba(*fgc, 0.25)
-        cr.rectangle(bx + 0.5, by + 0.5, w + 11, h + 9)
-        cr.stroke()
-        cr.set_source_rgba(*fgc, 0.95)
-        cr.move_to(bx + 6, by + 5)
-        PangoCairo.show_layout(cr, layout)
 
 
 def run_gui(store):
