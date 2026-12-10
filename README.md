@@ -22,6 +22,7 @@ GTK too): `lag-monitor --report`. Remove it with `./install.sh --uninstall`.
 ## Requirements
 
 - Linux with systemd and a kernel with pressure stall information (PSI, `/proc/pressure`; on by default in Ubuntu, Mint, Fedora, Arch).
+- `pkexec` (polkit, installed on most desktops) for the Clear swap button.
 - Python 3.10+ with GTK 3 bindings: `sudo apt install python3-gi python3-gi-cairo gir1.2-gtk-3.0` if they're missing.
 - Permission to read the kernel log (`journalctl -k`): the first user on Ubuntu/Mint already has it (`adm` group); otherwise join `systemd-journal`.
 - An **X11 session** for the monitor-reconnect check (it reads `/var/log/Xorg.0.log`) and the screen-freeze timer. On Wayland everything else still works.
@@ -55,6 +56,13 @@ hardware monitors gamers already know:
 - **Event tiles** for monitor re-detections and USB drops, with a 10-minute strip of when each one happened.
 - **Problems** with what to do about them, **top apps** by CPU, RAM and disk as bars, a 3-minute **timeline**
   with freeze / monitor / USB markers (hover it for exact values), and the **log** of past events.
+
+**Clear swap** (bottom of the window) empties swap back into RAM: it runs `swapoff` and `swapon` through `pkexec`,
+so the desktop asks for your password. Used swap isn't lag by itself — it only hurts when programs need those pages
+back — but a full swap leaves no room for the next memory peak. The button only turns on when the free RAM can take
+everything back and still keep 10% (at least 1.5 GB) free, counting what zswap already holds compressed in RAM. It
+asks first, shows what's left while it runs, and logs the result. Expect a minute or two of stutter while it reads
+swap back from disk, so don't do it mid-game; if RAM runs short meanwhile, the kernel stops it and swap stays on.
 
 Cyan means fine, amber is a warning, red is a problem, and every warning also has a ⚠/✖ mark, so the colours are
 never the only signal. Monitor and USB history is read back from the system logs, so it also covers time when the

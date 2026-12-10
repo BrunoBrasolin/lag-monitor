@@ -89,6 +89,7 @@ KIND_LABEL = {
     "audio": "Audio",
     "freeze": "Freeze",
     "problem": "Problem",
+    "swap": "Swap",
     "app": "Lag Monitor",
 }
 PAGE = os.sysconf("SC_PAGE_SIZE")
@@ -272,6 +273,7 @@ class Store:
         self.notified = {}
         self.notify = False
         self.sources = {}
+        self.swap_clear = None  # (start, end or None) of a swap clear started from the window
 
     def add_event(self, ev, merge=0.0):
         with self.lock:
@@ -931,6 +933,9 @@ def explain(store, t0, t1):
         top_cpu = list(store.top["cpu"])
         gpu = dict(store.gpu)
         names = dict(store.monitor_names)
+        clear = store.swap_clear
+    if clear and clear[0] - 2 <= t1 and (clear[1] is None or t0 <= clear[1] + 5):
+        causes.append((97, "clearing swap (started from Lag Monitor)"))
     if probes:
         causes.append((100, f"monitor re-detection ({', '.join(sorted(names.get(o, o) for o in probes))})"))
     for _, kind, _, text in kerr:
@@ -1038,7 +1043,7 @@ def detect_issues(store, now):
             issues.append(Issue(
                 "swap", lvl, "Swap is almost full", f"{pct:.0f}% used ({fmt_bytes(sw_used)} of {fmt_bytes(sw_total)})",
                 "When swap runs out the kernel has to stall programs, or kill one, to free memory. "
-                f"Biggest apps: {top_ram}.",
+                f"Biggest apps: {top_ram}. If plenty of RAM is free, CLEAR SWAP in the window moves it back.",
             ))
 
     cpu_wait, usage = avg(recent, "cpu_wait"), avg(recent, "cpu")
@@ -1125,6 +1130,9 @@ def detect_issues(store, now):
 
 def notify(store, iss):
     if not store.notify or not shutil.which("notify-send"):
+        return
+    clear = store.swap_clear
+    if clear and (clear[1] is None or time.time() - clear[1] < 30) and iss.id in ("memory", "disk", "swap", "ram", "cpu"):
         return
     now = time.time()
     if now - store.notified.get(iss.id, 0) < NOTIFY_EVERY:
@@ -1295,6 +1303,113 @@ def metrics(store):
         warn=T["usb_drop"][0], bad=T["usb_drop"][1],
         events=[(t, {"error": "bad", "disconnect": "warn"}.get(k, "info")) for t, k in usb], style="events")
     return out
+
+
+# ----------------------------------------------------------------------------- clearing swap
+
+PKEXEC = "pkexec"
+# runs as root: turn each swap area off (the kernel reads everything back into RAM) and on again, empty
+SWAP_SCRIPT = """
+rc=0
+while [ $# -ge 2 ]; do
+  if swapoff "$1"; then
+    if [ "$2" -ge -1 ]; then swapon -p "$2" "$1" || rc=2; else swapon "$1" || rc=2; fi
+  else
+    rc=1
+  fi
+  shift 2
+done
+exit $rc
+"""
+
+
+def swap_devices():
+    """Active swap areas as (path, priority), from /proc/swaps."""
+    out = []
+    for line in (read_text("/proc/swaps") or "").splitlines()[1:]:
+        parts = line.split()
+        if len(parts) >= 5 and parts[4].lstrip("-").isdigit():
+            out.append((parts[0].replace("\\040", " "), int(parts[4])))
+    return out
+
+
+def swap_plan():
+    """Whether swap can be emptied back into RAM now without running short of memory, with the numbers."""
+    mem = read_kv("/proc/meminfo", 1024)
+    total, avail = mem.get("MemTotal", 0), mem.get("MemAvailable", 0)
+    used = mem.get("SwapTotal", 0) - mem.get("SwapFree", 0)
+    cached, zpool, zstored = mem.get("SwapCached", 0), mem.get("Zswap", 0), mem.get("Zswapped", 0)
+    # swap-cache pages are already in RAM, and zswap's compressed pool is freed as its pages are unpacked
+    need = max(0, used - cached - zpool)
+    margin = max(3 * GB // 2, total // 10)
+    plan = {"used": used, "need": need, "avail": avail, "after": avail - need, "disk": max(0, used - cached - zstored),
+            "devices": swap_devices(), "ok": False}
+    if not plan["devices"]:
+        plan["reason"] = "There is no swap turned on."
+    elif used < 64 * MB:
+        plan["reason"] = f"Swap is almost empty ({fmt_bytes(used)} used), nothing to clear."
+    elif avail - need < margin:
+        plan["reason"] = (f"Not enough free RAM: taking back {fmt_bytes(need)} would leave only "
+                          f"{fmt_bytes(max(0, avail - need))} free. Close a big app first.")
+    else:
+        plan["ok"] = True
+        plan["reason"] = f"Moves {fmt_bytes(need)} from swap back into RAM; {fmt_bytes(avail - need)} stays free."
+    return plan
+
+
+class SwapClearer:
+    """Runs swapoff + swapon through pkexec (the desktop asks for the password) in a background thread."""
+
+    def __init__(self, store):
+        self.store = store
+        self.running = False
+        self.result = None  # (level, text) when the last run finished
+        self.start_used = 0
+
+    def start(self, plan):
+        if self.running or not plan["ok"]:
+            return False
+        args = [PKEXEC, "/bin/sh", "-c", SWAP_SCRIPT, "sh"]
+        for path, prio in plan["devices"]:
+            args += [path, str(prio)]
+        now = time.time()
+        self.running, self.result, self.start_used = True, None, plan["used"]
+        with self.store.lock:
+            self.store.swap_clear = (now, None)
+        self.store.add_event(Event(now, "swap", "info", f"Clearing swap: moving {fmt_bytes(plan['need'])} back into "
+                                   f"RAM (reads about {fmt_bytes(plan['disk'])} from disk)"))
+        threading.Thread(target=self.run, args=(args, now), daemon=True).start()
+        return True
+
+    def run(self, args, started):
+        try:
+            proc = subprocess.run(args, capture_output=True, text=True, timeout=1800)
+            rc, err = proc.returncode, " ".join((proc.stderr or "").split())[:200]
+        except FileNotFoundError:
+            rc, err = 127, f"{PKEXEC} is not installed"
+        except subprocess.TimeoutExpired:
+            rc, err = 124, "it took longer than 30 minutes"
+        now = time.time()
+        mem = read_kv("/proc/meminfo", 1024)
+        left = mem.get("SwapTotal", 0) - mem.get("SwapFree", 0)
+        took = fmt_duration(now - started)
+        if rc == 0:
+            level, text = "info", f"Swap cleared in {took}: {fmt_bytes(self.start_used)} → {fmt_bytes(left)} in swap"
+        elif rc == 126:
+            level, text = "info", "Clearing swap cancelled (password dialog closed)"
+        elif rc == 1:
+            level, text = "warn", (f"Couldn't clear swap after {took}: swapoff stopped, probably because RAM ran "
+                                   f"short. Swap is still on, nothing was lost. {err}")
+        elif rc == 2:
+            level, text = "bad", (f"Swap was emptied but could not be turned back on — run `sudo swapon -a` "
+                                  f"or reboot. {err}")
+        else:
+            level, text = "warn", f"Couldn't clear swap (not authorized or failed, code {rc}). {err}"
+        self.store.add_event(Event(now, "swap", level, text.strip()))
+        with self.store.lock:
+            self.store.swap_clear = (started, now) if rc != 126 else None
+        self.result = (level, text.strip())
+        self.running = False
 
 
 def active_issues(store):
@@ -1959,7 +2074,22 @@ window.lm-window button.lm-btn {
 }
 window.lm-window button.lm-btn label { color: #f2e9e4; }
 window.lm-window button.lm-btn:hover { background-color: rgba(232, 19, 43, 0.35); }
+window.lm-window button.lm-btn-hot { background-color: rgba(232, 19, 43, 0.6); border-color: #ff2d4b; }
+window.lm-window button.lm-btn:disabled { border-color: rgba(232, 19, 43, 0.25); background-color: transparent; }
+window.lm-window button.lm-btn:disabled label { color: #6b5d5a; }
 window.lm-window checkbutton label { color: #a89a96; }
+messagedialog.lm-window, messagedialog.lm-window .titlebar, messagedialog.lm-window .dialog-action-box {
+  background-color: #140a0e; background-image: none; color: #f2e9e4; border-color: rgba(232, 19, 43, 0.5);
+}
+messagedialog.lm-window label { color: #f2e9e4; }
+messagedialog.lm-window image { color: #e8132b; }
+messagedialog.lm-window .dialog-action-box button {
+  background-color: transparent; background-image: none; color: #f2e9e4; border-radius: 0; box-shadow: none;
+  border: 1px solid rgba(232, 19, 43, 0.45); text-shadow: none;
+}
+messagedialog.lm-window .dialog-action-box button label { color: #f2e9e4; font-weight: bold; }
+messagedialog.lm-window .dialog-action-box button:hover { background-color: rgba(232, 19, 43, 0.35); }
+messagedialog.lm-window .dialog-action-box button.lm-danger { background-color: rgba(232, 19, 43, 0.6); }
 tooltip.background { background-color: #1d0c13; border: 1px solid #e8132b; }
 tooltip label { color: #f2e9e4; }
 """
@@ -1981,6 +2111,9 @@ class MainWindow(Gtk.ApplicationWindow if Gtk else object):
         self.store = store
         self.problem_sig = None
         self.history_sig = None
+        self.flash = ("", 0.0)  # (footer message, shown until)
+        self.swap = SwapClearer(store)
+        self.swap_result = None
         self.set_default_size(1250, 900)
         self.set_icon_name("utilities-system-monitor")
         self.get_style_context().add_class("lm-window")
@@ -2066,6 +2199,10 @@ class MainWindow(Gtk.ApplicationWindow if Gtk else object):
             button.get_style_context().add_class("lm-btn")
             button.connect("clicked", handler)
             footer.pack_start(button, False, False, 0)
+        self.swap_button = Gtk.Button(label="CLEAR SWAP")
+        self.swap_button.get_style_context().add_class("lm-btn")
+        self.swap_button.connect("clicked", self.on_clear_swap)
+        footer.pack_start(self.swap_button, False, False, 0)
         self.notify_check = Gtk.CheckButton(label="Desktop notification on serious problems")
         self.notify_check.set_active(True)
         self.notify_check.connect("toggled", lambda b: setattr(self.store, "notify", b.get_active()))
@@ -2153,8 +2290,13 @@ class MainWindow(Gtk.ApplicationWindow if Gtk else object):
             self.problems.show_all()
 
         self.top_apps.update(top, mem_total)
-        self.footer_label.set_markup(f'<span font_family="{MONO_FONT}" foreground="{C["dim"]}" size="9000">'
-                                     f"MONITOR LOAD {self_cpu:.1f}% CPU</span>")
+        self.refresh_swap_button(any(i.id == "swap" for i in problems))
+        text, until = self.flash
+        if time.time() < until:
+            self.footer_label.set_text(text)
+        else:
+            self.footer_label.set_markup(f'<span font_family="{MONO_FONT}" foreground="{C["dim"]}" size="9000">'
+                                         f"MONITOR LOAD {self_cpu:.1f}% CPU</span>")
         self.refresh_history()
         self.timeline.queue_draw()
         return True
@@ -2167,16 +2309,75 @@ class MainWindow(Gtk.ApplicationWindow if Gtk else object):
             if sig == self.history_sig and not force:
                 return
             self.history_sig = sig
-            events = [e for e in s.events if show_info or e.level in ("warn", "bad")]
+            events = [e for e in s.events if show_info or e.level in ("warn", "bad") or e.kind == "swap"]
             rows = [(e.level, e.ts, e.kind, e.label()) for e in events[-2000:]]
         self.model.clear()
         for level, ts, kind, text in reversed(rows):
             self.model.append([GLYPH[level], STATUS_COLOR[level], fmt_clock(ts), KIND_LABEL.get(kind, kind).upper(), text,
                                esc(text)])
 
+    def say(self, text, seconds=12):
+        self.flash = (text, time.time() + seconds)
+        self.footer_label.set_text(text)
+
+    def refresh_swap_button(self, swap_problem):
+        button, ctx = self.swap_button, self.swap_button.get_style_context()
+        if self.swap.running:
+            mem = read_kv("/proc/meminfo", 1024)
+            left = mem.get("SwapTotal", 0) - mem.get("SwapFree", 0)
+            button.set_label(f"CLEARING SWAP… {fmt_bytes(left)} LEFT")
+            button.set_sensitive(False)
+            button.set_tooltip_text("Moving swap back into RAM. The PC can stutter until it finishes.")
+            ctx.remove_class("lm-btn-hot")
+            return
+        if self.swap.result and self.swap.result is not self.swap_result:
+            self.swap_result = self.swap.result
+            self.say(self.swap.result[1], 20)
+        plan = swap_plan()
+        button.set_label("CLEAR SWAP")
+        button.set_sensitive(plan["ok"])
+        button.set_tooltip_text(
+            f"{plan['reason']}\n\nUsed swap is not lag by itself: it only hurts when programs need those pages "
+            "back. Clearing brings everything back to RAM now (with some stutter while it runs), so swap has room "
+            "again and later app switches don't have to wait for the disk. Needs your password.")
+        if plan["ok"] and swap_problem:
+            ctx.add_class("lm-btn-hot")
+        else:
+            ctx.remove_class("lm-btn-hot")
+
+    def on_clear_swap(self, _button):
+        plan = swap_plan()
+        if not plan["ok"] or self.swap.running:
+            self.say(plan["reason"])
+            return
+        dialog = Gtk.MessageDialog(transient_for=self, modal=True, message_type=Gtk.MessageType.QUESTION,
+                                   buttons=Gtk.ButtonsType.NONE, text="Clear swap now?")
+        dialog.get_style_context().add_class("lm-window")
+        dialog.set_default_size(560, -1)
+        dialog.format_secondary_text(
+            f"{fmt_bytes(plan['used'])} of swap is in use. This moves {fmt_bytes(plan['need'])} back into RAM "
+            f"({fmt_bytes(plan['after'])} stays free) and reads about {fmt_bytes(plan['disk'])} from the disk, so the PC "
+            "can stutter for a minute or two. Better not in the middle of a game.\n\n"
+            "It runs swapoff and swapon as root, so the desktop asks for your password. If RAM runs short while it "
+            "works, the kernel stops it and swap simply stays on.")
+        dialog.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Clear swap", Gtk.ResponseType.OK)
+        dialog.get_widget_for_response(Gtk.ResponseType.OK).get_style_context().add_class("lm-danger")
+        dialog.set_default_response(Gtk.ResponseType.CANCEL)
+        self.dialog = dialog  # lets the test harness answer it
+        response = dialog.run()
+        dialog.destroy()
+        if response != Gtk.ResponseType.OK:
+            return
+        plan = swap_plan()  # RAM may have changed while the dialog was open
+        if self.swap.start(plan):
+            self.say("Clearing swap: waiting for the password, then moving it back into RAM…", 6)
+        else:
+            self.say(plan["reason"])
+        self.refresh_swap_button(False)
+
     def on_copy(self, _button):
         Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text(build_report(self.store), -1)
-        self.footer_label.set_text("Report copied to the clipboard")
+        self.say("Report copied to the clipboard", 5)
 
     def on_open_log(self, _button):
         STATE_DIR.mkdir(parents=True, exist_ok=True)
