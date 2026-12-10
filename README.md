@@ -23,6 +23,7 @@ GTK too): `lag-monitor --report`. Remove it with `./install.sh --uninstall`.
 
 - Linux with systemd and a kernel with pressure stall information (PSI, `/proc/pressure`; on by default in Ubuntu, Mint, Fedora, Arch).
 - `pkexec` (polkit, installed on most desktops) for the Clear swap button.
+- `gir1.2-xapp-1.0` for the tray icon (already on Linux Mint; optional elsewhere).
 - Python 3.10+ with GTK 3 bindings: `sudo apt install python3-gi python3-gi-cairo gir1.2-gtk-3.0` if they're missing.
 - Permission to read the kernel log (`journalctl -k`): the first user on Ubuntu/Mint already has it (`adm` group); otherwise join `systemd-journal`.
 - An **X11 session** for the monitor-reconnect check (it reads `/var/log/Xorg.0.log`) and the screen-freeze timer. On Wayland everything else still works.
@@ -53,9 +54,27 @@ hardware monitors gamers already know:
 - **LED bar tiles** for the numbers that explain lag — time spent waiting for CPU, memory and disk, swap reads,
   CPU/GPU temperature and the worst freeze. The green/amber/red zones are always printed faintly, so you can see
   how close a value is to trouble; each tile has a 60-second graph with its warning line.
+- **Cores**: one LED column per CPU thread, paired by physical core (C0, C1…), with its % on top and a white
+  10-second peak mark; hover a column for now / peak / 1-minute average. If one thread stays maxed while the rest
+  idle, the panel warns that an app (often a game) is limited by a single thread — a stutter the total CPU % hides.
 - **Event tiles** for monitor re-detections and USB drops, with a 10-minute strip of when each one happened.
 - **Problems** with what to do about them, **top apps** by CPU, RAM and disk as bars, a 3-minute **timeline**
   with freeze / monitor / USB markers (hover it for exact values), and the **log** of past events.
+
+## Tray icon
+
+While it runs, Lag Monitor sits in the panel tray next to the clock. The icon is a small ring filled to the CPU load,
+coloured by the overall status (cyan fine, amber warning, red problem), and its tooltip has the headline numbers.
+
+- **Left-click** shows or hides the window.
+- **Right-click** opens a live card — status, CPU / GPU / RAM / swap bars, a mini per-core strip and recent
+  freezes — plus *Open*, *Copy report*, *When the window is closed* and *Quit*.
+- **Closing the window** asks whether to quit or keep running in the tray (with "Don't ask again"); change the
+  answer later under *When the window is closed* in the tray menu. Kept in the tray, it still sends the desktop
+  notifications. The choice is saved in `~/.config/lag-monitor/settings.json`.
+
+The icon uses XApp's status icon (`gir1.2-xapp-1.0`, part of Linux Mint): native on Cinnamon, MATE and Xfce, and it
+falls back to the classic tray elsewhere. Without it, closing the window simply quits.
 
 **Clear swap** (bottom of the window) empties swap back into RAM: it runs `swapoff` and `swapon` through `pkexec`,
 so the desktop asks for your password. Used swap isn't lag by itself — it only hurts when programs need those pages
@@ -71,6 +90,7 @@ app was closed. Serious problems also raise a desktop notification (can be turne
 ## Files and privacy
 
 - Log: `~/.local/state/lag-monitor/events.log` (freezes and problems, kept between runs).
+- Settings: `~/.config/lag-monitor/settings.json` (what closing the window does).
 - **Copy report** puts a full text report on the clipboard. It lists your running apps and USB device names,
   so check it before posting it anywhere public.
 - Nothing leaves your computer: the app only reads local files and logs.

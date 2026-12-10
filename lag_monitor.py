@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import atexit
 import bisect
+import json
 import math
 import os
 import re
@@ -49,6 +50,14 @@ try:
 except (ImportError, ValueError):
     Gtk = None
 
+XApp = None  # tray icon library (Cinnamon's own; falls back to the classic tray on other desktops)
+if Gtk:
+    try:
+        gi.require_version("XApp", "1.0")
+        from gi.repository import XApp
+    except (ImportError, ValueError):
+        XApp = None
+
 APP_NAME = "Lag Monitor"
 APP_ID = "io.github.brunobrasolin.LagMonitor"
 CHART_SECONDS = 180
@@ -58,6 +67,8 @@ NOTIFY_EVERY = 600  # seconds between two notifications for the same problem
 XORG_LOG = Path("/var/log/Xorg.0.log")
 STATE_DIR = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "lag-monitor"
 LOG_PATH = STATE_DIR / "events.log"
+SETTINGS_PATH = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "lag-monitor" / "settings.json"
+ICON_DIR = Path(os.environ.get("XDG_RUNTIME_DIR") or STATE_DIR) / "lag-monitor-icons"
 
 # (warn, bad) thresholds. Higher is worse, except ram_free.
 T = {
@@ -231,6 +242,22 @@ class Issue:
 
 
 _log_lock = threading.Lock()
+
+
+def load_settings():
+    try:
+        data = json.loads(SETTINGS_PATH.read_text())
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_settings(settings):
+    try:
+        SETTINGS_PATH.parent.mkdir(parents=True, exist_ok=True)
+        SETTINGS_PATH.write_text(json.dumps(settings, indent=2) + "\n")
+    except OSError:
+        pass
 
 
 def write_log(ev):
@@ -797,6 +824,17 @@ def read_kv(path, scale=1):
     return out
 
 
+def cpu_topology():
+    """Logical CPUs grouped by physical core, in core order: [[0, 8], [1, 9], ...]."""
+    groups = {}
+    for d in Path("/sys/devices/system/cpu").glob("cpu[0-9]*"):
+        n = int(d.name[3:])
+        pkg = (read_text(d / "topology/physical_package_id") or "0").strip()
+        core = (read_text(d / "topology/core_id") or "").strip()
+        groups.setdefault((pkg, core) if core else ("cpu", str(n)), []).append(n)
+    return sorted((sorted(g) for g in groups.values()), key=lambda g: g[0])
+
+
 def find_cpu_temp():
     for h in sorted(Path("/sys/class/hwmon").glob("hwmon*")):
         if (read_text(h / "name") or "").strip() not in ("k10temp", "zenpower", "coretemp", "cpu_thermal"):
@@ -838,10 +876,17 @@ class Sampler(threading.Thread):
         self.n += 1
         now, mono = time.time(), time.monotonic()
         psi = read_psi()
-        cpu = [int(x) for x in (read_text("/proc/stat") or "cpu 0").splitlines()[0].split()[1:]]
+        stat = (read_text("/proc/stat") or "cpu 0").splitlines()
+        cpu = [int(x) for x in stat[0].split()[1:]]
+        cores = {}
+        for line in stat[1:]:
+            if not line.startswith("cpu"):
+                break
+            name, *vals = line.split()
+            cores[int(name[3:])] = [int(x) for x in vals]
         mem = read_kv("/proc/meminfo", 1024)
         vm = read_kv("/proc/vmstat")
-        cur = {"mono": mono, "psi": psi, "cpu": cpu, "vm": vm}
+        cur = {"mono": mono, "psi": psi, "cpu": cpu, "cores": cores, "vm": vm}
         prev, self.prev = self.prev, cur
         if prev is None:
             return
@@ -861,6 +906,13 @@ class Sampler(threading.Thread):
         total = sum(d[:8]) or 1
         smp["cpu"] = 100 * (total - d[3] - d[4]) / total
         smp["iowait"] = 100 * d[4] / total
+        smp["cores"] = {}
+        for n, vals in cores.items():
+            old = prev["cores"].get(n)
+            if old:
+                dd = [a - b for a, b in zip(vals, old)]
+                tot = sum(dd[:8])
+                smp["cores"][n] = 100 * (tot - dd[3] - dd[4]) / tot if tot > 0 else 0.0
         smp["mem_total"], smp["mem_avail"] = mem.get("MemTotal"), mem.get("MemAvailable")
         smp["swap_total"] = mem.get("SwapTotal", 0)
         smp["swap_used"] = smp["swap_total"] - mem.get("SwapFree", 0)
@@ -1205,7 +1257,10 @@ class Metric:
     peak: float | None = None
     history: list | None = None  # one value per second, oldest first (last 60 s)
     events: list | None = None  # (ts, level) for event tiles (last 10 min)
-    style: str = "bar"  # ring | bar | events
+    style: str = "bar"  # ring | bar | events | cores
+    values: dict | None = None  # per CPU: now
+    peaks: dict | None = None  # per CPU: highest in the last 10 s
+    avgs: dict | None = None  # per CPU: average over the last minute
 
 
 def series(samples, key):
@@ -1235,6 +1290,22 @@ def metrics(store):
         sub=(f"{temp:.0f} °C · waited {cpu_wait:.1f}%" if temp is not None else f"waited {cpu_wait:.1f}%"),
         level=level_for(cpu_wait, *T["cpu_wait"]), value=last["cpu"], peak=peak(minute, "cpu"),
         history=series(minute, "cpu"), style="ring")
+    now_cores = last.get("cores") or {}
+    if now_cores:
+        def per_cpu(window, fn):
+            return {n: fn([(x.get("cores") or {}).get(n, 0.0) for x in window]) for n in now_cores}
+
+        peaks = per_cpu(recent, max)
+        avg10, avg60 = per_cpu(recent, lambda v: sum(v) / len(v)), per_cpu(minute, lambda v: sum(v) / len(v))
+        busy, pegged = max(now_cores, key=now_cores.get), max(avg10, key=avg10.get)
+        above = sum(1 for v in now_cores.values() if v >= 80)
+        # one core pegged while the rest idle: something is limited by a single thread (typical game stutter)
+        single = avg10[pegged] >= 90 and (avg(recent, "cpu") or 0) < 60
+        add(key="cores", label="CORES", jp="コア", text=f"{now_cores[busy]:.0f}%",
+            sub=(f"CPU {pegged} maxed for 10 s: an app is limited by one thread" if single
+                 else f"busiest CPU {busy} · {above} of {len(now_cores)} above 80%"),
+            level="warn" if single else "ok", value=now_cores[busy], values=now_cores, peaks=peaks, avgs=avg60,
+            style="cores")
     gpu_ok = bool(gpu) and now - gpu.get("ts", 0) < 10
     throttling, vram_pct, gtemp = False, None, None
     if gpu_ok:
@@ -1433,6 +1504,8 @@ def build_report(store):
     for m in metrics(store):
         mark = "" if m.level in ("ok", "info") else f"  {GLYPH[m.level]}"
         out.append(f"  {m.label:<14} {m.text:<10} {m.sub}{mark}")
+        if m.values:
+            out.append("  " + " " * 15 + "  ".join(f"{n}:{v:.0f}%" for n, v in sorted(m.values.items())))
     with store.lock:
         top = {k: list(v) for k, v in store.top.items()}
         hot = {o: list(dq) for o, dq in store.hotplugs.items()}
@@ -1710,6 +1783,29 @@ class RingGauge(Gtk.DrawingArea if Gtk else object):
         draw_text(cr, self, cx, H - 21, m.sub, font(BODY_FONT, 11), rgba(C["muted"]), align="center", width=W - 16)
 
 
+def led_bar(cr, x, y, w, h, m):
+    """LED segment bar: zones printed faintly, lit up to the value, peak segment held."""
+    gap = 2
+    n = max(8, int((w + gap) / 7))
+    seg_w = (w - gap * (n - 1)) / n
+    lit = round(min(m.value or 0, m.scale) / m.scale * n) if m.value else 0
+    peak_i = min(n - 1, int((m.peak or 0) / m.scale * n)) if m.peak else None
+    for i in range(n):
+        color = STATUS_COLOR[zone(m, (i + 0.5) / n * m.scale)]
+        sx = x + i * (seg_w + gap)
+        if i < lit:
+            cr.set_source_rgba(*rgba(color, 0.2))
+            cr.rectangle(sx - 1, y - 2, seg_w + 2, h + 4)
+            cr.fill()
+            cr.set_source_rgba(*rgba(color, 1))
+        elif i == peak_i:
+            cr.set_source_rgba(*rgba(color, 0.75))
+        else:
+            cr.set_source_rgba(*rgba(color, 0.12))
+        cr.rectangle(sx, y, seg_w, h)
+        cr.fill()
+
+
 class MetricTile(Gtk.DrawingArea if Gtk else object):
     """LED segment bar (zones printed faintly, lit up to the value, peak hold) plus a 60 s graph or event strip."""
 
@@ -1740,33 +1836,12 @@ class MetricTile(Gtk.DrawingArea if Gtk else object):
         vw, _ = draw_text(cr, self, pad, 17, m.text, font(MONO_FONT, 20, Pango.Weight.BOLD), rgba(level_color(m.level)))
         draw_text(cr, self, W - pad, 24, m.sub, font(BODY_FONT, 10.5), rgba(C["muted"]), align="right",
                   width=W - 2 * pad - vw - 10)
-        self.led_bar(cr, pad, 46, W - 2 * pad, 8, m)
+        led_bar(cr, pad, 46, W - 2 * pad, 8, m)
         if m.style == "events":
             self.event_strip(cr, pad, 58, W - 2 * pad, H - 58 - 6, m.events or [])
         else:
             sparkline(cr, pad, 58, W - 2 * pad, H - 58 - 6, m.history, m.scale,
                       STATUS_COLOR[zone(m, m.value or 0)], warn=m.warn)
-
-    def led_bar(self, cr, x, y, w, h, m):
-        gap = 2
-        n = max(8, int((w + gap) / 7))
-        seg_w = (w - gap * (n - 1)) / n
-        lit = round(min(m.value or 0, m.scale) / m.scale * n) if m.value else 0
-        peak_i = min(n - 1, int((m.peak or 0) / m.scale * n)) if m.peak else None
-        for i in range(n):
-            color = STATUS_COLOR[zone(m, (i + 0.5) / n * m.scale)]
-            sx = x + i * (seg_w + gap)
-            if i < lit:
-                cr.set_source_rgba(*rgba(color, 0.2))
-                cr.rectangle(sx - 1, y - 2, seg_w + 2, h + 4)
-                cr.fill()
-                cr.set_source_rgba(*rgba(color, 1))
-            elif i == peak_i:
-                cr.set_source_rgba(*rgba(color, 0.75))
-            else:
-                cr.set_source_rgba(*rgba(color, 0.12))
-            cr.rectangle(sx, y, seg_w, h)
-            cr.fill()
 
     def event_strip(self, cr, x, y, w, h, events):
         now = time.time()
@@ -1792,7 +1867,7 @@ class TopApps(Gtk.DrawingArea if Gtk else object):
     def __init__(self):
         super().__init__()
         self.top, self.mem_total = {"cpu": [], "ram": [], "io": []}, 0
-        self.set_size_request(-1, 262)
+        self.set_size_request(-1, 238)
         self.connect("draw", self.on_draw)
 
     def update(self, top, mem_total):
@@ -1820,7 +1895,7 @@ class TopApps(Gtk.DrawingArea if Gtk else object):
             if not items:
                 draw_text(cr, self, pad, y, "— nothing notable", font(BODY_FONT, 11), rgba(C["dim"]))
                 y += 17
-            for name, v in items[:4]:
+            for name, v in items[:3]:
                 draw_text(cr, self, pad, y, name, font(MONO_FONT, 11), rgba(C["text"]), width=name_w)
                 bx, bw = pad + name_w + 8, W - 2 * pad - name_w - val_w - 16
                 cr.set_source_rgba(*rgba(color, 0.14))
@@ -1832,6 +1907,284 @@ class TopApps(Gtk.DrawingArea if Gtk else object):
                 draw_text(cr, self, W - pad, y, fmt(v), font(MONO_FONT, 11), rgba(C["muted"]), align="right")
                 y += 17
             y += 7
+
+
+class CoreBars(Gtk.DrawingArea if Gtk else object):
+    """One LED column per logical CPU, paired by physical core, with its % on top and a 10 s peak hold."""
+
+    WARN_AT = 90  # % where a column turns amber
+
+    def __init__(self):
+        super().__init__()
+        self.metric = None
+        self.groups = cpu_topology()
+        self.hits = []  # (x0, x1, cpu, core, thread) from the last draw, for the tooltip
+        self.set_size_request(-1, 112)
+        self.set_has_tooltip(True)
+        self.connect("draw", self.on_draw)
+        self.connect("query-tooltip", self.on_tooltip)
+
+    def update(self, m):
+        self.metric = m
+        self.queue_draw()
+
+    def on_tooltip(self, _widget, x, _y, _keyboard, tooltip):
+        m = self.metric
+        if not m:
+            return False
+        for x0, x1, n, core, thread in self.hits:
+            if x0 - 2 <= x <= x1 + 2:
+                where = f"core {core}" + (f", thread {thread + 1}" if thread is not None else "")
+                tooltip.set_text(f"CPU {n} ({where})\nnow {m.values.get(n, 0):.0f}%  ·  peak 10 s "
+                                 f"{(m.peaks or {}).get(n, 0):.0f}%  ·  average 1 min {(m.avgs or {}).get(n, 0):.0f}%")
+                return True
+        tooltip.set_text("Usage of each CPU thread, paired by physical core. The white mark is the highest value "
+                         "in the last 10 s. One column stuck at the top while the rest idle means an app (often a "
+                         "game) is limited by a single thread.")
+        return True
+
+    def on_draw(self, widget, cr):
+        W, H = self.get_allocated_width(), self.get_allocated_height()
+        panel(cr, W, H)
+        m = self.metric
+        if not m or not m.values:
+            return
+        pad = 12
+        lw, _ = draw_text(cr, self, pad, 6, spaced("CORES", C["red"], 1.2), font(TITLE_FONT, 11, Pango.Weight.HEAVY),
+                          (1, 1, 1, 1), markup=True)
+        jw, _ = draw_text(cr, self, pad + lw + 8, 7, "コア", font(TITLE_FONT, 9), rgba(C["dim"]))
+        draw_text(cr, self, W - pad, 7, (GLYPH["warn"] + " " if m.level == "warn" else "") + m.sub,
+                  font(BODY_FONT, 10.5), rgba(STATUS_COLOR["warn"] if m.level == "warn" else C["muted"]),
+                  align="right", width=W - 2 * pad - lw - jw - 20)
+
+        groups = [[n for n in g if n in m.values] for g in self.groups]
+        groups = [g for g in groups if g]
+        known = {n for g in groups for n in g}
+        groups += [[n] for n in sorted(m.values) if n not in known]  # CPUs that came online later
+        n_bars = sum(len(g) for g in groups)
+        inner, outer = 2, 7
+        bw = max(2.0, (W - 2 * pad - outer * (len(groups) - 1) - inner * (n_bars - len(groups))) / n_bars)
+        top, bottom = 40, H - 17
+        seg_gap = 2
+        n_seg = max(5, int((bottom - top + seg_gap) / 5))
+        seg_h = (bottom - top - seg_gap * (n_seg - 1)) / n_seg
+        num_font, label_font = font(MONO_FONT, 9 if bw >= 20 else 8), font(MONO_FONT, 9)
+        self.hits = []
+        x = pad
+        for core, group in enumerate(groups):
+            gx0 = x
+            for thread, n in enumerate(group):
+                v = max(0.0, min(m.values.get(n, 0.0), 100.0))
+                lit = round(v / 100 * n_seg)
+                for i in range(n_seg):
+                    color = STATUS_COLOR["warn" if (i + 0.5) / n_seg * 100 >= self.WARN_AT else "ok"]
+                    y = bottom - (i + 1) * seg_h - i * seg_gap
+                    if i < lit:
+                        cr.set_source_rgba(*rgba(color, 0.18))
+                        cr.rectangle(x - 1, y - 1, bw + 2, seg_h + 2)
+                        cr.fill()
+                        cr.set_source_rgba(*rgba(color, 1))
+                    else:
+                        cr.set_source_rgba(*rgba(color, 0.11))
+                    cr.rectangle(x, y, bw, seg_h)
+                    cr.fill()
+                pk = (m.peaks or {}).get(n)
+                if pk and pk > v + 1:
+                    y = round(bottom - min(pk, 100) / 100 * (bottom - top)) + 0.5
+                    cr.set_source_rgba(1, 1, 1, 0.85)
+                    cr.set_line_width(2)
+                    cr.move_to(x, y)
+                    cr.line_to(x + bw, y)
+                    cr.stroke()
+                if bw >= 11:
+                    draw_text(cr, self, x + bw / 2, 24, f"{v:.0f}", num_font,
+                              rgba(STATUS_COLOR["warn"] if v >= self.WARN_AT else C["muted"]), align="center")
+                self.hits.append((x, x + bw, n, core, thread if len(group) > 1 else None))
+                x += bw + inner
+            x -= inner
+            if x - gx0 >= 12 or core % 2 == 0:
+                draw_text(cr, self, (gx0 + x) / 2, bottom + 2, f"C{core}" if x - gx0 >= 22 else str(core), label_font,
+                          rgba(C["dim"]), align="center")
+            x += outer
+
+
+def tray_icon(level, lit, segments=8):
+    """Panel icon: a small ring filled to the CPU load, coloured by the overall status. Cached as PNG files."""
+    if cairo is None:
+        return "utilities-system-monitor"
+    path = ICON_DIR / f"{level}-{lit}.png"
+    if not path.exists():
+        ICON_DIR.mkdir(parents=True, exist_ok=True)
+        surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 64, 64)
+        cr = cairo.Context(surf)
+        color = STATUS_COLOR[level if level in ("warn", "bad") else "ok"]
+        step = 270 / segments
+        for i in range(segments):
+            cr.new_path()
+            cr.arc(32, 33, 23, math.radians(135 + i * step), math.radians(135 + (i + 1) * step - 7))
+            cr.set_line_width(12)
+            cr.set_source_rgba(*(rgba(color) if i < lit else rgba(C["muted"], 0.45)))
+            cr.stroke()
+        cr.move_to(32, 22)  # red diamond in the middle: the app's mark
+        cr.line_to(42, 32)
+        cr.line_to(32, 42)
+        cr.line_to(22, 32)
+        cr.close_path()
+        cr.set_source_rgba(*rgba(C["red"]))
+        cr.fill()
+        tmp = path.with_suffix(".tmp")
+        surf.write_to_png(str(tmp))
+        tmp.replace(path)
+    return str(path)
+
+
+class TrayPeek(Gtk.DrawingArea if Gtk else object):
+    """The small live usage card shown when the tray icon is right-clicked."""
+
+    ROWS = ("cpu", "gpu", "ram", "swap")
+
+    def __init__(self):
+        super().__init__()
+        self.ms, self.level, self.headline, self.freeze = {}, "ok", "", ""
+        self.set_size_request(320, 186)
+        self.connect("draw", self.on_draw)
+
+    def update(self, ms, level, headline, freeze):
+        self.ms, self.level, self.headline, self.freeze = ms, level, headline, freeze
+        if self.get_mapped():
+            self.queue_draw()
+
+    def on_draw(self, widget, cr):
+        W, H = self.get_allocated_width(), self.get_allocated_height()
+        panel(cr, W, H, cut=8)
+        pad = 12
+        tw, _ = draw_text(cr, self, pad, 6, spaced("LAG MONITOR", C["red"], 1.5), font(TITLE_FONT, 11, Pango.Weight.HEAVY),
+                          (1, 1, 1, 1), markup=True)
+        draw_text(cr, self, pad + tw + 8, 7, "ラグ監視", font(TITLE_FONT, 9), rgba(C["dim"]))
+        draw_text(cr, self, W - pad, 7, datetime.now().strftime("%H:%M:%S"), font(MONO_FONT, 10), rgba(C["dim"]),
+                  align="right")
+        bad = self.level in ("warn", "bad")
+        draw_text(cr, self, pad, 24, f"{GLYPH[self.level if bad else 'ok']}  {self.headline.upper()}",
+                  font(TITLE_FONT, 13, Pango.Weight.HEAVY), rgba(STATUS_COLOR[self.level if bad else "ok"]),
+                  width=W - 2 * pad)
+        y = 52
+        for key in self.ROWS:
+            m = self.ms.get(key)
+            if not m:
+                continue
+            draw_text(cr, self, pad, y - 5, spaced(m.label, C["red"], 1.0), font(TITLE_FONT, 10, Pango.Weight.HEAVY),
+                      (1, 1, 1, 1), markup=True)
+            draw_text(cr, self, W - pad, y - 6, m.text, font(MONO_FONT, 12, Pango.Weight.BOLD),
+                      rgba(level_color(m.level)), align="right")
+            if m.value is not None:
+                led_bar(cr, pad + 52, y, W - 2 * pad - 52 - 52, 7, m)
+            y += 21
+        cores = self.ms.get("cores")
+        if cores and cores.values:
+            draw_text(cr, self, pad, y - 3, spaced("CORES", C["red"], 1.0), font(TITLE_FONT, 10, Pango.Weight.HEAVY),
+                      (1, 1, 1, 1), markup=True)
+            draw_text(cr, self, W - pad, y - 4, cores.text, font(MONO_FONT, 12, Pango.Weight.BOLD),
+                      rgba(level_color(cores.level)), align="right")
+            vals = [v for _, v in sorted(cores.values.items())]
+            x0, w = pad + 52, W - 2 * pad - 52 - 52
+            bw = (w - 2 * (len(vals) - 1)) / len(vals)
+            for i, v in enumerate(vals):
+                color = STATUS_COLOR["warn" if v >= CoreBars.WARN_AT else "ok"]
+                cr.set_source_rgba(*rgba(color, 0.12))
+                cr.rectangle(x0 + i * (bw + 2), y - 6, bw, 16)
+                cr.fill()
+                h = max(1.0, 16 * min(v, 100) / 100)
+                cr.set_source_rgba(*rgba(color))
+                cr.rectangle(x0 + i * (bw + 2), y + 10 - h, bw, h)
+                cr.fill()
+            y += 24
+        draw_text(cr, self, pad, H - 21, self.freeze, font(BODY_FONT, 10.5), rgba(C["muted"]), width=W - 2 * pad)
+
+
+class Tray:
+    """Icon next to the clock. Left click shows/hides the window; right click: live usage card and a small menu."""
+
+    CLOSE_CHOICES = (("ask", "Ask me"), ("tray", "Keep running in the tray"), ("quit", "Quit Lag Monitor"))
+
+    def __init__(self, window):
+        self.window = window
+        self.icon_key = None
+        self.syncing = False
+        self.icon = XApp.StatusIcon()
+        self.icon.set_name("lag-monitor")
+        self.icon.set_icon_name(tray_icon("ok", 0))
+        self.icon.set_tooltip_text(APP_NAME)
+        self.icon.connect("activate", self.on_activate)
+        self.peek = TrayPeek()
+        self.menu = self.build_menu()
+        self.icon.set_secondary_menu(self.menu)
+        self.icon.set_visible(True)
+
+    def build_menu(self):
+        menu = Gtk.Menu()
+        menu.get_style_context().add_class("lm-menu")
+        card = Gtk.MenuItem()
+        card.add(self.peek)
+        card.set_sensitive(False)  # just a display
+        card.get_style_context().add_class("lm-card-item")
+        menu.append(card)
+        menu.append(Gtk.SeparatorMenuItem())
+        self.show_item = Gtk.MenuItem(label="Open Lag Monitor")
+        self.show_item.connect("activate", lambda *_: self.window.hide_to_tray() if self.window.get_visible()
+                               else self.window.toggle_from_tray(force_show=True))
+        menu.append(self.show_item)
+        copy = Gtk.MenuItem(label="Copy report")
+        copy.connect("activate", self.window.on_copy)
+        menu.append(copy)
+        close = Gtk.MenuItem(label="When the window is closed")
+        sub = Gtk.Menu()
+        sub.get_style_context().add_class("lm-menu")
+        self.close_items, group = {}, None
+        for value, label in self.CLOSE_CHOICES:
+            item = Gtk.RadioMenuItem.new_with_label_from_widget(group, label)
+            group = item
+            item.connect("toggled", self.on_close_choice, value)
+            sub.append(item)
+            self.close_items[value] = item
+        close.set_submenu(sub)
+        menu.append(close)
+        menu.append(Gtk.SeparatorMenuItem())
+        quit_item = Gtk.MenuItem(label="Quit Lag Monitor")
+        quit_item.connect("activate", lambda *_: self.window.get_application().quit())
+        menu.append(quit_item)
+        menu.connect("show", self.on_menu_show)
+        menu.show_all()
+        self.sync_close_choice()
+        return menu
+
+    def on_menu_show(self, _menu):
+        self.show_item.set_label("Hide window" if self.window.get_visible() else "Open Lag Monitor")
+        self.peek.queue_draw()
+
+    def sync_close_choice(self):
+        self.syncing = True
+        self.close_items.get(self.window.settings.get("on_close", "ask"), self.close_items["ask"]).set_active(True)
+        self.syncing = False
+
+    def on_close_choice(self, item, value):
+        if item.get_active() and not self.syncing:
+            self.window.set_close_action(value)
+
+    def on_activate(self, _icon, button, _time):
+        if button == 1:
+            self.window.toggle_from_tray()
+
+    def update(self, ms, level, headline, freeze):
+        cpu = ms.get("cpu")
+        recent = [v for v in (cpu.history or [])[-5:] if v is not None] if cpu else []
+        load = sum(recent) / len(recent) if recent else (cpu.value or 0 if cpu else 0)
+        key = (level if level in ("warn", "bad") else "ok", min(8, round(load / 100 * 8)))
+        if key != self.icon_key:
+            self.icon_key = key
+            self.icon.set_icon_name(tray_icon(*key))
+        parts = [f"{ms[k].label} {ms[k].text}" for k in ("cpu", "gpu", "ram", "swap") if k in ms and ms[k].value is not None]
+        self.icon.set_tooltip_text(f"{APP_NAME} — {headline}\n" + "  ·  ".join(parts))
+        self.peek.update(ms, level, headline, freeze)
 
 
 class HeaderBanner(Gtk.DrawingArea if Gtk else object):
@@ -2089,7 +2442,15 @@ messagedialog.lm-window .dialog-action-box button {
 }
 messagedialog.lm-window .dialog-action-box button label { color: #f2e9e4; font-weight: bold; }
 messagedialog.lm-window .dialog-action-box button:hover { background-color: rgba(232, 19, 43, 0.35); }
-messagedialog.lm-window .dialog-action-box button.lm-danger { background-color: rgba(232, 19, 43, 0.6); }
+messagedialog.lm-window .dialog-action-box button.lm-accent { background-color: rgba(232, 19, 43, 0.6); }
+messagedialog.lm-window checkbutton label { color: #a89a96; }
+menu.lm-menu { background-color: #140a0e; border: 1px solid rgba(232, 19, 43, 0.6); padding: 3px 0; }
+menu.lm-menu menuitem { padding: 5px 14px; }
+menu.lm-menu menuitem label { color: #f2e9e4; }
+menu.lm-menu menuitem:hover { background-color: rgba(232, 19, 43, 0.45); }
+menu.lm-menu menuitem.lm-card-item { padding: 0 3px; background-color: transparent; }
+menu.lm-menu separator { background-color: rgba(232, 19, 43, 0.3); min-height: 1px; margin: 3px 0; }
+menu.lm-menu radio, menu.lm-menu arrow { color: #e8132b; }
 tooltip.background { background-color: #1d0c13; border: 1px solid #e8132b; }
 tooltip label { color: #f2e9e4; }
 """
@@ -2114,6 +2475,9 @@ class MainWindow(Gtk.ApplicationWindow if Gtk else object):
         self.flash = ("", 0.0)  # (footer message, shown until)
         self.swap = SwapClearer(store)
         self.swap_result = None
+        self.settings = load_settings()
+        self.saved_position = None
+        self.last_focus_out = 0.0
         self.set_default_size(1250, 900)
         self.set_icon_name("utilities-system-monitor")
         self.get_style_context().add_class("lm-window")
@@ -2157,12 +2521,14 @@ class MainWindow(Gtk.ApplicationWindow if Gtk else object):
         right.pack_start(section("PROBLEMS", "問題"), False, False, 0)
         scroller = Gtk.ScrolledWindow()
         scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        scroller.set_min_content_height(200)
+        scroller.set_min_content_height(150)
         self.problems = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         self.problems.set_border_width(6)
         self.problems.get_style_context().add_class("lm-problems")
         scroller.add(self.problems)
         right.pack_start(scroller, True, True, 0)
+        self.cores = CoreBars()
+        right.pack_start(self.cores, False, False, 4)
         right.pack_start(section("TOP APPS", "上位アプリ"), False, False, 2)
         self.top_apps = TopApps()
         right.pack_start(self.top_apps, False, False, 0)
@@ -2211,6 +2577,15 @@ class MainWindow(Gtk.ApplicationWindow if Gtk else object):
         footer.pack_end(self.footer_label, False, False, 0)
         outer.pack_start(footer, False, False, 0)
 
+        self.tray = None
+        if XApp:
+            try:
+                self.tray = Tray(self)
+            except (GLib.Error, TypeError, AttributeError) as err:
+                print(f"{APP_NAME}: no tray icon ({err})", file=sys.stderr)
+        self.connect("delete-event", self.on_delete)
+        self.connect("focus-out-event", self.on_focus_out)
+
         self.display = Gdk.Display.get_default()
         with store.lock:
             store.lag["screen"] = 0.0
@@ -2234,7 +2609,7 @@ class MainWindow(Gtk.ApplicationWindow if Gtk else object):
     def refresh(self):
         s = self.store
         ms = {m.key: m for m in metrics(s)}
-        for key, widget in list(self.rings.items()) + list(self.tiles.items()):
+        for key, widget in list(self.rings.items()) + list(self.tiles.items()) + [("cores", self.cores)]:
             if key in ms:
                 widget.update(ms[key])
 
@@ -2258,6 +2633,8 @@ class MainWindow(Gtk.ApplicationWindow if Gtk else object):
         else:
             freeze = "No freezes in the last hour."
         self.header.update(level, headline, sub, freeze)
+        if self.tray:
+            self.tray.update(ms, level, headline, freeze)
 
         sig = tuple((i.id, i.level, i.summary, i.detail) for i in issues)
         if sig != self.problem_sig:
@@ -2316,6 +2693,75 @@ class MainWindow(Gtk.ApplicationWindow if Gtk else object):
             self.model.append([GLYPH[level], STATUS_COLOR[level], fmt_clock(ts), KIND_LABEL.get(kind, kind).upper(), text,
                                esc(text)])
 
+    def on_focus_out(self, *_):
+        self.last_focus_out = time.monotonic()
+        return False
+
+    def toggle_from_tray(self, force_show=False):
+        # a click on the tray can take the focus away first, so "just lost focus" still counts as in front
+        in_front = self.is_active() or time.monotonic() - self.last_focus_out < 0.5
+        if self.get_visible() and in_front and not force_show:
+            self.hide_to_tray()
+        else:
+            self.show()
+            if self.saved_position:
+                self.move(*self.saved_position)
+            self.present_with_time(Gtk.get_current_event_time())
+
+    def hide_to_tray(self):
+        self.saved_position = self.get_position()
+        self.hide()
+        if not self.settings.get("tray_hint_shown") and shutil.which("notify-send"):
+            self.settings["tray_hint_shown"] = True
+            save_settings(self.settings)
+            subprocess.Popen(["notify-send", "-a", APP_NAME, "-i", "utilities-system-monitor", f"{APP_NAME} is still running",
+                              "It keeps watching from the tray next to the clock. Click the icon to open it again, "
+                              "right-click it for a quick look."], stderr=subprocess.DEVNULL)
+
+    def set_close_action(self, value):
+        self.settings["on_close"] = value
+        save_settings(self.settings)
+        if self.tray:
+            self.tray.sync_close_choice()
+
+    def on_delete(self, *_):
+        """Closing the window: ask (or use the saved choice) whether to quit or keep running in the tray."""
+        if not self.tray:
+            return False
+        action = self.settings.get("on_close", "ask")
+        if action not in ("tray", "quit"):
+            action = self.ask_on_close()
+        if action == "tray":
+            self.hide_to_tray()
+            return True
+        if action == "quit":
+            self.get_application().quit()
+            return False
+        return True  # dialog dismissed: leave the window open
+
+    def ask_on_close(self):
+        dialog = Gtk.MessageDialog(transient_for=self, modal=True, message_type=Gtk.MessageType.QUESTION,
+                                   buttons=Gtk.ButtonsType.NONE, text="Keep Lag Monitor running?")
+        dialog.get_style_context().add_class("lm-window")
+        dialog.set_default_size(540, -1)
+        dialog.format_secondary_text(
+            "It can keep watching from the tray next to the clock and still warn you when the PC starts lagging. "
+            "Click the icon to open this window again, right-click it for a quick look at the usage.")
+        remember = Gtk.CheckButton(label="Don't ask again (you can change it in the tray icon's menu)")
+        dialog.get_message_area().pack_start(remember, False, False, 6)
+        remember.show()
+        dialog.add_buttons("Quit", 1, "Keep running in the tray", 2)
+        dialog.get_widget_for_response(2).get_style_context().add_class("lm-accent")
+        dialog.set_default_response(2)
+        self.dialog = dialog  # lets the test harness answer it
+        response = dialog.run()
+        keep = remember.get_active()
+        dialog.destroy()
+        action = {1: "quit", 2: "tray"}.get(response)
+        if action and keep:
+            self.set_close_action(action)
+        return action
+
     def say(self, text, seconds=12):
         self.flash = (text, time.time() + seconds)
         self.footer_label.set_text(text)
@@ -2361,7 +2807,7 @@ class MainWindow(Gtk.ApplicationWindow if Gtk else object):
             "It runs swapoff and swapon as root, so the desktop asks for your password. If RAM runs short while it "
             "works, the kernel stops it and swap simply stays on.")
         dialog.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Clear swap", Gtk.ResponseType.OK)
-        dialog.get_widget_for_response(Gtk.ResponseType.OK).get_style_context().add_class("lm-danger")
+        dialog.get_widget_for_response(Gtk.ResponseType.OK).get_style_context().add_class("lm-accent")
         dialog.set_default_response(Gtk.ResponseType.CANCEL)
         self.dialog = dialog  # lets the test harness answer it
         response = dialog.run()
