@@ -16,8 +16,8 @@ cd lag-monitor
 ./install.sh
 ```
 
-Then open **Lag Monitor** from the menu, or run `lag-monitor`. For a text report in the terminal (works without
-GTK too): `lag-monitor --report`. Remove it with `./install.sh --uninstall`.
+Then open **Lag Monitor** from the menu, or run `lag-monitor` (`lag-monitor --tray` starts it hidden in the tray). For a text report in the terminal (works without
+GTK too): `lag-monitor --report`. Remove it (and its login entry) with `./install.sh --uninstall`.
 
 ## Requirements
 
@@ -72,6 +72,10 @@ coloured by the overall status (cyan fine, amber warning, red problem), and its 
 - **Closing the window** asks whether to quit or keep running in the tray (with "Don't ask again"); change the
   answer later under *When the window is closed* in the tray menu. Kept in the tray, it still sends the desktop
   notifications. The choice is saved in `~/.config/lag-monitor/settings.json`.
+
+**Start at login:** tick *Start at login, in the tray* in the tray menu, or run `lag-monitor --autostart on`
+(`off` to stop). It adds `~/.config/autostart/lag-monitor.desktop`, which starts `lag-monitor --tray`: just the icon,
+no window, watching from the moment you log in. It also shows up in Startup Applications, where you can switch it off.
 
 The icon uses XApp's status icon (`gir1.2-xapp-1.0`, part of Linux Mint): native on Cinnamon, MATE and Xfce, and it
 falls back to the classic tray elsewhere. Without it, closing the window simply quits.

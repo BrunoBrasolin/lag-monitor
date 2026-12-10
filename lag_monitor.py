@@ -69,6 +69,7 @@ STATE_DIR = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state
 LOG_PATH = STATE_DIR / "events.log"
 SETTINGS_PATH = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "lag-monitor" / "settings.json"
 ICON_DIR = Path(os.environ.get("XDG_RUNTIME_DIR") or STATE_DIR) / "lag-monitor-icons"
+AUTOSTART_PATH = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "autostart" / "lag-monitor.desktop"
 
 # (warn, bad) thresholds. Higher is worse, except ram_free.
 T = {
@@ -258,6 +259,34 @@ def save_settings(settings):
         SETTINGS_PATH.write_text(json.dumps(settings, indent=2) + "\n")
     except OSError:
         pass
+
+
+def autostart_enabled():
+    """True if the desktop will start Lag Monitor at login (Startup Applications can switch the entry off)."""
+    text = read_text(AUTOSTART_PATH) or ""
+    return "[Desktop Entry]" in text and not re.search(r"^(X-GNOME-Autostart-enabled=false|Hidden=true)\s*$", text, re.M)
+
+
+def set_autostart(on):
+    """Add or remove the login entry that starts Lag Monitor hidden in the tray."""
+    if not on:
+        AUTOSTART_PATH.unlink(missing_ok=True)
+        return
+    script = str(Path(__file__).resolve())
+    for ch in '\\"`$':  # escaping inside a quoted desktop-entry Exec argument
+        script = script.replace(ch, "\\" + ch)
+    AUTOSTART_PATH.parent.mkdir(parents=True, exist_ok=True)
+    AUTOSTART_PATH.write_text(
+        "[Desktop Entry]\n"
+        "Type=Application\n"
+        f"Name={APP_NAME}\n"
+        "Comment=Starts Lag Monitor in the tray to watch why the PC lags\n"
+        f'Exec="{script}" --tray\n'
+        "Icon=utilities-system-monitor\n"
+        "Terminal=false\n"
+        "X-GNOME-Autostart-enabled=true\n"
+        "X-GNOME-Autostart-Delay=5\n"
+    )
 
 
 def write_log(ev):
@@ -2148,6 +2177,9 @@ class Tray:
             self.close_items[value] = item
         close.set_submenu(sub)
         menu.append(close)
+        self.login_item = Gtk.CheckMenuItem(label="Start at login, in the tray")
+        self.login_item.connect("toggled", self.on_login_toggled)
+        menu.append(self.login_item)
         menu.append(Gtk.SeparatorMenuItem())
         quit_item = Gtk.MenuItem(label="Quit Lag Monitor")
         quit_item.connect("activate", lambda *_: self.window.get_application().quit())
@@ -2159,7 +2191,20 @@ class Tray:
 
     def on_menu_show(self, _menu):
         self.show_item.set_label("Hide window" if self.window.get_visible() else "Open Lag Monitor")
+        self.syncing = True
+        self.login_item.set_active(autostart_enabled())
+        self.syncing = False
         self.peek.queue_draw()
+
+    def on_login_toggled(self, item):
+        if self.syncing:
+            return
+        try:
+            set_autostart(item.get_active())
+            self.window.say("Lag Monitor will start in the tray when you log in" if item.get_active()
+                            else "Lag Monitor won't start at login anymore")
+        except OSError as err:
+            self.window.say(f"Couldn't change the login entry: {err}")
 
     def sync_close_choice(self):
         self.syncing = True
@@ -2831,24 +2876,31 @@ class MainWindow(Gtk.ApplicationWindow if Gtk else object):
         Gio.AppInfo.launch_default_for_uri(LOG_PATH.as_uri(), None)
 
 
-def run_gui(store):
+def run_gui(store, start_hidden=False):
     GLib.set_prgname("lag-monitor")
     GLib.set_application_name(APP_NAME)
     app = Gtk.Application(application_id=APP_ID)
-    app.register(None)
-    if app.get_is_remote():  # already open: bring that window to the front
-        app.activate()
-        return 0
-    store.notify = True
-    store.add_event(Event(time.time(), "app", "info", "Lag Monitor started"))
-    start_watchers(store)
+    first = [True]
+
+    def on_startup(_app):  # only in the first copy; a second launch just activates this one
+        store.notify = True
+        store.add_event(Event(time.time(), "app", "info", "Lag Monitor started"))
+        start_watchers(store)
 
     def on_activate(a):
-        if a.get_windows():
-            a.get_windows()[0].present()
+        if a.get_windows():  # opened again (menu, command): show the running one
+            win = a.get_windows()[0]
+            win.toggle_from_tray(force_show=True) if isinstance(win, MainWindow) else win.present()
             return
-        MainWindow(a, store).show_all()
+        win = MainWindow(a, store)
+        if first[0] and start_hidden and win.tray:
+            first[0] = False
+            win.get_child().show_all()  # ready to show, but only the tray icon for now
+            return
+        first[0] = False
+        win.show_all()
 
+    app.connect("startup", on_startup)
     app.connect("activate", on_activate)
     signal.signal(signal.SIGINT, signal.SIG_DFL)
     return app.run([sys.argv[0]])
@@ -2859,7 +2911,13 @@ def main():
     parser.add_argument("--report", action="store_true", help="print a text report instead of opening the window")
     parser.add_argument("--seconds", type=float, default=6, help="how long --report measures before printing (default 6)")
     parser.add_argument("--hours", type=int, default=6, help="how far back the history goes (default 6)")
+    parser.add_argument("--tray", action="store_true", help="start hidden, with only the tray icon (used at login)")
+    parser.add_argument("--autostart", choices=("on", "off"), help="start Lag Monitor in the tray at login, or stop that")
     args = parser.parse_args()
+    if args.autostart:
+        set_autostart(args.autostart == "on")
+        print(f"Starts in the tray at login ({AUTOSTART_PATH})" if args.autostart == "on" else "Won't start at login")
+        return 0
     if args.report or Gtk is None or not os.environ.get("DISPLAY"):
         if not args.report:
             print("No display or no GTK available; printing a report instead.\n", file=sys.stderr)
@@ -2868,7 +2926,7 @@ def main():
         time.sleep(max(3.0, args.seconds))
         print(build_report(store))
         return 0
-    return run_gui(Store(args.hours, log_to_file=True))
+    return run_gui(Store(args.hours, log_to_file=True), start_hidden=args.tray)
 
 
 if __name__ == "__main__":
