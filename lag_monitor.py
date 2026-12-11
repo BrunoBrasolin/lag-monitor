@@ -1209,6 +1209,13 @@ def detect_issues(store, now):
     return issues
 
 
+def notification_cmd(title, body):
+    """notify-send command for a pop-up that goes away by itself. Desktops keep "critical" notifications on screen
+    until they're clicked (Cinnamon never expires them), so everything goes out as normal urgency; the pop-up then
+    hides after the desktop's own duration and the notification stays in its notification list."""
+    return ["notify-send", "-a", APP_NAME, "-i", "utilities-system-monitor", "-u", "normal", title, body]
+
+
 def notify(store, iss):
     if not store.notify or not shutil.which("notify-send"):
         return
@@ -1219,8 +1226,8 @@ def notify(store, iss):
     if now - store.notified.get(iss.id, 0) < NOTIFY_EVERY:
         return
     store.notified[iss.id] = now
-    cmd = ["notify-send", "-a", APP_NAME, "-i", "utilities-system-monitor", "-u", "critical" if iss.level == "bad" else "normal",
-           f"{APP_NAME}: {iss.title}", iss.summary]
+    title = f"{APP_NAME}: {iss.title}" if iss.level != "bad" else f"✖ {APP_NAME}: {iss.title}"
+    cmd = notification_cmd(title, iss.summary)
     threading.Thread(target=subprocess.run, args=(cmd,), kwargs={"stderr": subprocess.DEVNULL}, daemon=True).start()
 
 
@@ -2759,9 +2766,9 @@ class MainWindow(Gtk.ApplicationWindow if Gtk else object):
         if not self.settings.get("tray_hint_shown") and shutil.which("notify-send"):
             self.settings["tray_hint_shown"] = True
             save_settings(self.settings)
-            subprocess.Popen(["notify-send", "-a", APP_NAME, "-i", "utilities-system-monitor", f"{APP_NAME} is still running",
-                              "It keeps watching from the tray next to the clock. Click the icon to open it again, "
-                              "right-click it for a quick look."], stderr=subprocess.DEVNULL)
+            subprocess.Popen(notification_cmd(f"{APP_NAME} is still running",
+                                              "It keeps watching from the tray next to the clock. Click the icon to open "
+                                              "it again, right-click it for a quick look."), stderr=subprocess.DEVNULL)
 
     def set_close_action(self, value):
         self.settings["on_close"] = value
