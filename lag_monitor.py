@@ -316,8 +316,9 @@ class Store:
         self.samples = deque(maxlen=900)
         self.hotplugs = defaultdict(deque)  # Xorg output -> timestamps
         self.monitor_names = {}
-        self.usb_events = deque()  # (ts, port, type, text)
+        self.usb_events = deque()  # (ts, port, type, text, device name known then)
         self.usb_names = {}
+        self.kernel_history = threading.Event()  # set once the kernel log of the history window has been read
         self.kernel_errors = deque()  # (ts, kind, level, text)
         self.freezes = deque()  # (ts, kind, seconds, cause)
         self.pending_freezes = []  # (kind, ts, seconds) waiting to be explained
@@ -555,7 +556,9 @@ class KernelWatcher(threading.Thread):
         s = self.store
         if not shutil.which("journalctl"):
             s.sources["Kernel log"] = "journalctl not found; USB/GPU/kernel errors not watched"
+            s.kernel_history.set()
             return
+        self.read_history()
         while True:
             proc = spawn(["journalctl", "-k", "-b", "-f", "-q", "--no-pager", "-o", "short-unix"])
             got = False
@@ -568,17 +571,38 @@ class KernelWatcher(threading.Thread):
                     got = True
                 ts = float(m[1])
                 if ts <= self.last_ts:
-                    continue  # already seen before a restart
-                self.last_ts = ts
-                try:
-                    self.handle(ts, m[2])
-                except Exception:
-                    traceback.print_exc()
+                    continue  # already read from the history, or before a restart
+                self.take(ts, m[2])
             proc.wait()
             if not got:
                 s.sources["Kernel log"] = "not readable: add your user to the 'adm' or 'systemd-journal' group"
                 return
             time.sleep(5)
+
+    def read_history(self):
+        """Kernel lines from the whole history window, earlier boots included. `journalctl -f` only replays the
+        last 10 lines, so without this a --report run saw no USB drops or kernel errors from before it started."""
+        s = self.store
+        try:
+            proc = spawn(["journalctl", "_TRANSPORT=kernel", "--since", f"@{int(s.since)}",
+                          "-q", "--no-pager", "-o", "short-unix"])
+            for line in proc.stdout:
+                m = RE_JOURNAL.match(line.rstrip("\n"))
+                if m:
+                    s.sources["Kernel log"] = "ok"
+                    self.take(float(m[1]), m[2])
+            proc.wait()
+        except OSError:
+            pass
+        finally:
+            s.kernel_history.set()
+
+    def take(self, ts, msg):
+        self.last_ts = max(self.last_ts, ts)
+        try:
+            self.handle(ts, msg)
+        except Exception:
+            traceback.print_exc()
 
     def handle(self, ts, msg):
         s = self.store
@@ -598,7 +622,7 @@ class KernelWatcher(threading.Thread):
 
         def usb(port, kind, level, text, merge):
             with s.lock:
-                s.usb_events.append((ts, port, kind, text))
+                s.usb_events.append((ts, port, kind, text, s.usb_names.get(port)))
             return s.add_event(Event(ts, "usb", level, text, f"usb:{kind}:{port}", backlog), merge=merge)
 
         def kerr(kind, level, text, key, merge=30):
@@ -1076,7 +1100,7 @@ def detect_issues(store, now):
 
     by_port = defaultdict(Counter)
     last_err = {}
-    for ts, port, kind, text in usb:
+    for ts, port, kind, text, _ in usb:
         by_port[port][kind] += 1
         if kind == "error":
             last_err[port] = text
@@ -1563,12 +1587,19 @@ def build_report(store):
         out.append(f"  {names.get(o, o)} ({o}): {len(stamps)} total — per hour: "
                    + " · ".join(f"{h} {n}" for h, n in sorted(per_hour.items())))
         out.append(f"      busiest minutes: {busiest}  (storm = {T['hotplug'][1]}+ per minute)")
-    kinds = Counter((e[1], e[2]) for e in usb)
+    by_port = defaultdict(Counter)
+    seen = defaultdict(dict)  # port -> device names it had, in order (ports get reused by other devices)
+    for _, port, kind, _, name in usb:
+        by_port[port][kind] += 1
+        if name:
+            seen[port][name] = None
     out += ["", f"USB (last {store.hours} h):"]
     if not usb:
         out.append("  no events")
-    for (port, kind), n in sorted(kinds.items()):
-        out.append(f"  {usb_label(store, port)}: {n} {kind}{'s' if n > 1 else ''}")
+    for port, c in sorted(by_port.items()):
+        label = f"{' / '.join(seen[port])} (port {port})" if seen[port] else usb_label(store, port)
+        counts = [f"{c[k]} {k}{'s' if c[k] > 1 else ''}" for k in ("disconnect", "error", "reset", "connect") if c[k]]
+        out.append(f"  {label}: {', '.join(counts)}")
     out += ["", f"Warnings and errors (last {store.hours} h, newest first):"]
     if not events:
         out.append("  none")
@@ -2931,6 +2962,7 @@ def main():
         store = Store(args.hours, log_to_file=False)
         start_watchers(store)
         time.sleep(max(3.0, args.seconds))
+        store.kernel_history.wait(30)  # a long --hours window can take a moment to read from the journal
         print(build_report(store))
         return 0
     return run_gui(Store(args.hours, log_to_file=True), start_hidden=args.tray)
