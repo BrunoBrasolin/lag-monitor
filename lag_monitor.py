@@ -1714,13 +1714,13 @@ THEMES = {
             "muted": "#b7c3ea",
             "dim": "#7f8fc4",
             "ink": "#03050d",
-            "trail": "#ff2a3d",
+            "trail": "#ffd21f",
         },
         "rgba": {
             "peak": (1, 1, 1, 0.95),
             "scan": (1, 1, 1, 0.07),  # halftone dots
             "title": (0.02, 0.04, 0.16, 1),
-            "title_shadow": (1.0, 0.16, 0.24, 1),
+            "title_shadow": (0.2, 0.42, 0.95, 1),
             "tagline": (0.02, 0.04, 0.16, 0.9),
             "block_scan": (1, 1, 1, 0.22),  # halftone over the title block
         },
@@ -2000,6 +2000,91 @@ def sparkline(cr, x, y, w, h, values, scale, color, warn=None):
     cr.stroke()
 
 
+def claw_marks(cr, x, y, h):
+    """Easter egg of the comic theme: three parallel claw slashes, dark cuts with a light edge."""
+    for i in range(3):
+        x0, x1 = x + i * 17, x + i * 17 - h * 0.45
+        bulge = 4.5
+        cr.new_path()
+        cr.move_to(x0, y)
+        cr.curve_to(x0 - h * 0.15 + bulge, y + h * 0.35, x1 + h * 0.15 + bulge, y + h * 0.65, x1, y + h)
+        cr.curve_to(x1 + h * 0.15 - bulge, y + h * 0.65, x0 - h * 0.15 - bulge, y + h * 0.35, x0, y)
+        cr.close_path()
+        cr.set_source_rgba(*rgba(C["ink"], 0.8))
+        cr.fill()
+        cr.move_to(x0 + 0.5, y + 3)
+        cr.curve_to(x0 - h * 0.15 + bulge + 1, y + h * 0.35, x1 + h * 0.15 + bulge + 1, y + h * 0.65, x1 + 0.5, y + h - 3)
+        cr.set_line_width(1)
+        cr.set_source_rgba(1, 1, 1, 0.3)
+        cr.stroke()
+
+
+def ruby_visor(cr, cx, cy, w=36, h=7):
+    """Easter egg of the comic theme: a small wraparound ruby visor with its glow."""
+    def band():
+        cr.new_path()
+        cr.move_to(cx - w / 2, cy - h / 2 + 1)
+        cr.curve_to(cx - w / 4, cy - h / 2 - 1.5, cx + w / 4, cy - h / 2 - 1.5, cx + w / 2, cy - h / 2 + 1)
+        cr.line_to(cx + w / 2 - 2, cy + h / 2)
+        cr.curve_to(cx + w / 4, cy + h / 2 - 1, cx - w / 4, cy + h / 2 - 1, cx - w / 2 + 2, cy + h / 2)
+        cr.close_path()
+
+    band()
+    cr.set_source_rgba(0.95, 0.1, 0.3, 0.25)  # glow
+    cr.set_line_width(5)
+    cr.stroke()
+    band()
+    if cairo:
+        grad = cairo.LinearGradient(0, cy - h / 2, 0, cy + h / 2)
+        grad.add_color_stop_rgba(0, 1.0, 0.45, 0.55, 1)
+        grad.add_color_stop_rgba(1, 0.7, 0.02, 0.15, 1)
+        cr.set_source(grad)
+    else:
+        cr.set_source_rgba(0.85, 0.05, 0.2, 1)
+    cr.fill_preserve()
+    cr.set_line_width(1.5)
+    cr.set_source_rgba(*rgba(C["ink"]))
+    cr.stroke()
+
+
+def capsule_bike(cr, x, y, color, alpha):
+    """Easter egg of the HUD theme: a low capsule motorbike and its rider (72 × 30 px, facing right), light trails behind."""
+    if cairo:
+        for i, (dy, length) in enumerate(((10, 70), (15, 120), (21, 55))):
+            grad = cairo.LinearGradient(x - length, 0, x + 8, 0)
+            grad.add_color_stop_rgba(0, *rgba(color, 0))
+            grad.add_color_stop_rgba(1, *rgba(color, alpha))
+            cr.set_source(grad)
+            cr.rectangle(x - length, y + dy, length + 8, 1.8 if i == 1 else 1.2)
+            cr.fill()
+    cr.set_source_rgba(*rgba(color, alpha))
+    for wx in (x + 13, x + 59):  # spoked-free disc wheels: tyre ring and hub
+        cr.new_path()
+        cr.arc(wx, y + 23, 6.5, 0, 2 * math.pi)
+        cr.set_line_width(3)
+        cr.stroke()
+        cr.arc(wx, y + 23, 2, 0, 2 * math.pi)
+        cr.fill()
+    cr.new_path()  # tail, seat, crouched rider, rounded front cowl over the front wheel
+    cr.move_to(x + 2, y + 14)
+    cr.curve_to(x + 4, y + 10, x + 8, y + 9, x + 14, y + 9)
+    cr.line_to(x + 28, y + 11)
+    cr.curve_to(x + 31, y + 3, x + 38, y + 0, x + 45, y + 2)  # rider's back up to the helmet
+    cr.curve_to(x + 50, y + 3, x + 52, y + 6, x + 50, y + 9)
+    cr.curve_to(x + 60, y + 6, x + 70, y + 10, x + 71, y + 19)  # front cowl
+    cr.line_to(x + 66, y + 20)
+    cr.curve_to(x + 64, y + 15, x + 54, y + 15, x + 52, y + 20)  # front wheel arch
+    cr.line_to(x + 20, y + 20)
+    cr.curve_to(x + 18, y + 16, x + 9, y + 16, x + 7, y + 19)  # rear wheel arch
+    cr.close_path()
+    cr.fill()
+    cr.set_source_rgba(1, 1, 1, alpha * 0.7)  # visor glint on the helmet
+    cr.move_to(x + 44, y + 4)
+    cr.line_to(x + 49, y + 5.5)
+    cr.set_line_width(1.2)
+    cr.stroke()
+
+
 class RingGauge(Gtk.DrawingArea if Gtk else object):
     """Segmented 270° ring with peak hold, threshold ticks and a 60 s graph in the opening."""
 
@@ -2059,6 +2144,8 @@ class RingGauge(Gtk.DrawingArea if Gtk else object):
                 tick(limit, r + 7, r + 12, rgba(STATUS_COLOR[lvl], 0.9), 2)
         if m.peak is not None:
             tick(m.peak, r - 7, r + 7, RGBA["peak"], 2)
+        if THEME["style"] == "comic" and m.key == "gpu":  # hidden: the "optic beam" gauge wears a visor
+            ruby_visor(cr, cx, cy - r * 0.64)
         draw_text(cr, self, cx, cy - 22, m.text, font(MONO_FONT, 27, Pango.Weight.BOLD), rgba(level_color(m.level)), align="center")
         color = STATUS_COLOR[zone(m, m.value or 0)]
         sparkline(cr, cx - r * 0.62, cy + r * 0.32, r * 1.24, r * 0.42, m.history, m.scale, color)
@@ -2612,7 +2699,7 @@ class HeaderBanner(Gtk.DrawingArea if Gtk else object):
             cr.fill()
 
     def draw_comic_block(self, cr, W, H, bw):
-        """Blue strip with speed lines, a yellow slanted caption block in black ink, a red underline."""
+        """Blue strip with speed lines and claw marks, a yellow slanted caption block in black ink, a yellow underline."""
         cr.set_source_rgba(*rgba(C["panel"]))
         cr.rectangle(0, 0, W, H)
         cr.fill()
@@ -2628,6 +2715,7 @@ class HeaderBanner(Gtk.DrawingArea if Gtk else object):
             cr.close_path()
         cr.fill()
         halftone(cr, W - 360, 0, 360, H, RGBA["scan"], step=6)
+        claw_marks(cr, W - 250, -4, H + 8)  # hidden: three claw slashes torn through the strip
         cr.restore()
         cr.set_source_rgba(*rgba(C["ink"]))  # ink outline of the strip
         cr.set_line_width(3)
@@ -2661,7 +2749,7 @@ class HeaderBanner(Gtk.DrawingArea if Gtk else object):
         cr.stroke()
         self.title(cr, 14, 2, 1.5)
         draw_text(cr, self, 16, 40, THEME["tagline"], font(TITLE_FONT, 12), RGBA["tagline"])
-        cr.set_source_rgba(*rgba(C["trail"]))  # red underline
+        cr.set_source_rgba(*rgba(C["trail"]))  # underline
         cr.rectangle(bw - 20, H - 5.5, W - bw + 20 - 3, 2.5)
         cr.fill()
 
@@ -2733,6 +2821,8 @@ class Timeline(Gtk.DrawingArea if Gtk else object):
         def Y(v):
             return pad_t + ph - min(v, ymax) / ymax * ph
 
+        if THEME["style"] == "hud":  # hidden: a capsule bike racing through the chart
+            capsule_bike(cr, pad_l + pw * 0.78, pad_t + 6, C["trail"], 0.3)
         cr.set_line_width(1)
         for frac in (0, 0.5, 1):
             yy = round(Y(ymax * frac)) + 0.5

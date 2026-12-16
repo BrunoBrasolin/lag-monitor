@@ -52,14 +52,16 @@ switch is instant and is remembered in `~/.config/lag-monitor/settings.json` (`"
 - **Neo-Tokyo 2019 (Akira)** (default): a dark red-and-black cyberpunk HUD inspired by the film, with heavy poster
   type, Japanese labels, scanlines and bike tail-light trails under the gauges. Its wording follows suit: the header
   reads *NEO-TOKYO 2019* and *PROJECT No.28*, calm is "Neo-Tokyo is calm", a serious problem is a *Psychic surge*,
-  and the cores are the *capsule squad* (カプセル隊).
+  and the cores are the *capsule squad* (カプセル隊). Look for the capsule bike racing through the timeline.
 - **Mutant Academy (X-Men)**: bold yellow on deep blue like the comics and the 90s cartoon, with comic-book panels
   in black ink outlines, hard drop shadows, halftone dots and slanted lettering. Every gauge gets a caption: CPU is
   the *power level*, monitor and USB checks are *Cerebro scans*, the cores are the *team roster*, problems are under
   *Sentinel watch* (a serious one is a *Sentinel alert*), the timeline is the *Danger Room replay*, and the latest
-  freeze on it gets a *KRAKOOM!* burst. Here "fine" is yellow, warnings orange and problems red.
+  freeze on it gets a *KRAKOOM!* burst. Hidden in it: claw slashes torn through the header and a ruby visor on the
+  *optic beam* gauge. Here "fine" is yellow, warnings orange and problems red.
 
-Original art only: the themes borrow names, wording, colours and mood, not logos, emblems or characters.
+Original art only: the themes borrow names, wording, colours and mood, and the hidden details are simple shapes
+drawn in code, not logos, emblems, pictures or characters.
 
 Both are laid out like the hardware monitors gamers already know:
 
