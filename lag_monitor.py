@@ -47,7 +47,8 @@ try:
     gi.require_version("Gtk", "3.0")
     gi.require_version("Gdk", "3.0")
     gi.require_version("PangoCairo", "1.0")
-    from gi.repository import Gdk, Gio, GLib, Gtk, Pango, PangoCairo
+    gi.require_version("GdkPixbuf", "2.0")
+    from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango, PangoCairo
 except (ImportError, ValueError):
     Gtk = None
 
@@ -1635,7 +1636,8 @@ THEMES = {
         "style": "hud",  # cut-corner cards with scanlines and a bright corner bracket
         "jp": True,  # small Japanese sub-labels next to the headings
         "tagline": "ラグ監視 // NEO-TOKYO 2019",
-        "subs": {"cores": "カプセル隊", "tray": "ネオ東京"},  # sub-labels by widget key (else the Japanese one)
+        "subs": {"cores": "カプセル隊", "tray": "ネオ東京"},
+        "eggs": {"bike", "trail"},  # hidden details drawn by this theme  # sub-labels by widget key (else the Japanese one)
         "words": {
             "ok_headline": "Neo-Tokyo is calm — system nominal",
             "warn_prefix": "Lagging",
@@ -1693,9 +1695,10 @@ THEMES = {
             "cpu": "POWER LEVEL", "gpu": "OPTIC BEAM", "ram": "MEMORY BANK", "swap": "BACKUP VAULT",
             "cpu_wait": "HOLDING CELL", "mem_wait": "RECALL", "io_full": "DISK DRAG", "swpin": "VAULT RAID",
             "cpu_temp": "HEAT INDEX", "gpu_temp": "HEAT INDEX", "freeze": "KRAKOOM!", "monitor": "CEREBRO SCAN",
-            "usb": "CEREBRO SCAN", "cores": "TEAM ROSTER", "tray": "CEREBRO", "timeline": "DANGER ROOM REPLAY · ",
+            "usb": "MAGNETIC FIELD", "cores": "TEAM ROSTER", "tray": "CEREBRO", "timeline": "DANGER ROOM REPLAY · ",
             "problems": "SENTINEL WATCH", "top": "MOST WANTED", "log": "MISSION LOG",
         },
+        "eggs": {"claws", "visor", "card", "telepath", "magnet", "beast"},
         "words": {
             "ok_headline": "All quiet at the academy — system nominal",
             "warn_prefix": "Lagging",
@@ -1764,6 +1767,46 @@ tooltip.background { border: 2px solid #03050d; }
         },
     },
 }
+def _fantastic_theme():
+    t = {k: (dict(v) if isinstance(v, dict) else v) for k, v in THEMES["comic"].items()}
+    swap = {"#ffd21f": "#f4f7ff", "#142a70": "#1a3f99", "#1d3790": "#2450b5"}
+    extra = t["css"]["extra"]
+    for a, b in swap.items():
+        extra = extra.replace(a, b)
+    t.update(
+        label="Fantastic Four (Baxter HQ)",
+        short="FANTASTIC",
+        tagline="BAXTER HQ // FANTASTIC WATCH",
+        colors={"bg": "#06112e", "panel": "#1a3f99", "panel2": "#2450b5", "accent": "#f4f7ff", "text": "#ffffff",
+                "muted": "#c3d4f7", "dim": "#8ea6da", "ink": "#03050d", "trail": "#f4f7ff"},
+        rgba={"peak": (1, 0.86, 0.3, 0.95), "scan": (1, 1, 1, 0.07), "title": (0.1, 0.25, 0.62, 1),
+              "title_shadow": (0.02, 0.03, 0.08, 1), "tagline": (0.1, 0.2, 0.5, 0.95),
+              "block_scan": (0.1, 0.25, 0.62, 0.16)},
+        status={"ok": "#5fd8ff", "info": "#c7d6ff", "warn": "#ff9a1a", "bad": "#ff2d3d"},
+        series=("#ffe14d", "#ff6fb0", "#8fe04a"),
+        subs={
+            "cpu": "STRETCH LOAD", "gpu": "TORCH OUTPUT", "ram": "FORCE FIELD", "swap": "NEGATIVE ZONE",
+            "cpu_wait": "WAITING ROOM", "mem_wait": "RECALL", "io_full": "DISK DRAG", "swpin": "ZONE RETURNS",
+            "cpu_temp": "FLAME ON", "gpu_temp": "HOT STREAK", "freeze": "CLOBBER!", "monitor": "BAXTER SCAN",
+            "usb": "PORTAL LINK", "cores": "THE FOUR", "tray": "BAXTER HQ", "timeline": "LAB REPLAY · ",
+            "problems": "DOOM WATCH", "top": "MOST WANTED", "log": "MISSION LOG",
+        },
+        words={
+            "ok_headline": "All quiet at Baxter HQ — system nominal",
+            "warn_prefix": "Lagging",
+            "bad_prefix": "Doom alert",
+            "clear_sub": "Nothing is slowing the PC down right now. No sign of Doom.",
+            "since": "ON DUTY SINCE {}",
+            "footer": "BAXTER LINK OK · MONITOR LOAD {:.1f}% CPU",
+            "sfx": "CLOBBER!",
+        },
+        eggs={"stretch", "field", "flames", "rocks"},
+    )
+    t["css"] = dict(t["css"], card="#16388a", tree_bg="#0b1a45", tree_fg="#eef3ff", extra=extra)
+    return t
+
+
+THEMES["fantastic"] = _fantastic_theme()
 DEFAULT_THEME = "neo-red"
 
 # The live theme. These are filled (in place) by apply_theme() and read at draw time.
@@ -1772,6 +1815,7 @@ C = {}
 RGBA = {}
 SERIES = [("cpu_wait", "CPU", ""), ("mem_wait", "MEMORY", ""), ("io_wait", "DISK", "")]
 TITLE_FONT = MONO_FONT = BODY_FONT = ""
+PANEL_OPACITY = [1.0]  # lowered while a background picture is shown, so it shows through the cards
 
 
 def apply_theme(key):
@@ -1904,10 +1948,10 @@ def comic_panel(cr, w, h, accent=True):
     """A comic-book panel: black ink outline, hard drop shadow, halftone in the top-right corner, a yellow tab."""
     sh = 4
     w, h = w - sh, h - sh
-    cr.set_source_rgba(*rgba(C["ink"], 0.95))
+    cr.set_source_rgba(*rgba(C["ink"], 0.95 * PANEL_OPACITY[0]))
     cr.rectangle(sh, sh, w, h)
     cr.fill()
-    cr.set_source_rgba(*rgba(C["panel"]))
+    cr.set_source_rgba(*rgba(C["panel"], PANEL_OPACITY[0]))
     cr.rectangle(0, 0, w, h)
     cr.fill()
     cr.save()
@@ -1939,7 +1983,7 @@ def hud_panel(cr, w, h, cut=10, accent=True):
         cr.close_path()
 
     path()
-    cr.set_source_rgba(*rgba(C["panel"], 0.96))
+    cr.set_source_rgba(*rgba(C["panel"], 0.96 * PANEL_OPACITY[0]))
     cr.fill_preserve()
     cr.save()
     cr.clip()
@@ -2085,6 +2129,318 @@ def capsule_bike(cr, x, y, color, alpha):
     cr.stroke()
 
 
+def beast_peek(cr, x, y):
+    """X-Men easter egg: a blue, furry, bespectacled friend peeking over the top edge, big hands gripping it."""
+    fur, shade = hex_rgb("#3b63e6"), hex_rgb("#1f3a99")
+
+    def blob(path_fn):
+        path_fn()
+        cr.set_source_rgba(*fur, 1)
+        cr.fill_preserve()
+        cr.set_source_rgba(*rgba(C["ink"]))
+        cr.set_line_width(1.6)
+        cr.stroke()
+
+    def head():
+        cr.new_path()
+        cx, cy, n = x + 36, y + 9, 40
+        for i in range(n + 1):  # a shaggy outline: the radius wobbles into tufts
+            a = math.pi * 2 * i / n
+            k = 1 + 0.12 * math.sin(a * 11) + (0.18 if math.sin(a) < -0.2 and i % 3 == 0 else 0)
+            cr.line_to(cx + 19 * k * math.cos(a), cy + 16 * k * math.sin(a))
+        cr.close_path()
+
+    blob(head)
+    cr.set_source_rgba(*shade, 0.7)  # brow ridge
+    cr.rectangle(x + 23, y + 5, 26, 3)
+    cr.fill()
+    for ex in (x + 30, x + 42):  # round glasses with eyes behind them
+        cr.arc(ex, y + 11, 4.6, 0, 2 * math.pi)
+        cr.set_source_rgba(0.85, 0.95, 1, 0.55)
+        cr.fill_preserve()
+        cr.set_source_rgba(*rgba(C["ink"]))
+        cr.set_line_width(1.4)
+        cr.stroke()
+        cr.arc(ex + 0.8, y + 11.5, 1.5, 0, 2 * math.pi)
+        cr.fill()
+    cr.move_to(x + 34.6, y + 11)
+    cr.line_to(x + 37.4, y + 11)
+    cr.stroke()
+    cr.arc(x + 36, y + 17, 6, math.radians(20), math.radians(160))  # grin with a fang
+    cr.stroke()
+    cr.move_to(x + 33, y + 22)
+    cr.line_to(x + 34.2, y + 25)
+    cr.line_to(x + 35.4, y + 22.4)
+    cr.set_source_rgba(1, 1, 1, 0.9)
+    cr.fill()
+    for hx in (x + 2, x + 56):  # big hands, fingers curled over the edge
+        def hand(hx=hx):
+            cr.new_path()
+            cr.move_to(hx, y)
+            for f in range(3):
+                fx = hx + f * 5.2
+                cr.line_to(fx, y + 9 + (2 if f == 1 else 0))
+                cr.curve_to(fx, y + 13 + (2 if f == 1 else 0), fx + 5, y + 13 + (2 if f == 1 else 0), fx + 5, y + 9)
+            cr.line_to(hx + 15.6, y)
+            cr.close_path()
+        blob(hand)
+        cr.set_source_rgba(1, 1, 1, 0.85)  # claws
+        for f in range(3):
+            cr.arc(hx + 2.5 + f * 5.2, y + 13.5 + (2 if f == 1 else 0), 1, 0, 2 * math.pi)
+            cr.fill()
+
+
+def telepath(cr, x, y, alpha):
+    """X-Men easter egg: a bald telepath in a wheelchair, thought waves rippling out (about 60 × 42 px)."""
+    ink = (*hex_rgb(C["text"]), alpha)
+    cr.set_source_rgba(*ink)
+    cr.set_line_cap(1)
+    cr.set_line_width(2.2)
+    cr.arc(x + 16, y + 30, 10, 0, 2 * math.pi)  # big wheel
+    cr.stroke()
+    cr.arc(x + 16, y + 30, 1.8, 0, 2 * math.pi)
+    cr.fill()
+    cr.arc(x + 37, y + 37, 3, 0, 2 * math.pi)  # front caster
+    cr.stroke()
+    for a, b in (((6, 10), (8, 24)), ((8, 24), (32, 24)), ((32, 24), (37, 33)), ((6, 10), (2, 10))):  # frame
+        cr.move_to(x + a[0], y + a[1])
+        cr.line_to(x + b[0], y + b[1])
+    cr.stroke()
+    cr.set_line_width(5)  # seated body
+    cr.move_to(x + 13, y + 22)
+    cr.line_to(x + 14, y + 10)
+    cr.move_to(x + 13, y + 21)
+    cr.line_to(x + 28, y + 20)
+    cr.line_to(x + 31, y + 31)
+    cr.stroke()
+    cr.set_line_width(2.6)  # arm resting, fingers at the temple
+    cr.move_to(x + 15, y + 11)
+    cr.line_to(x + 22, y + 15)
+    cr.line_to(x + 19, y + 6)
+    cr.stroke()
+    cr.arc(x + 15.5, y + 3.5, 4.8, 0, 2 * math.pi)  # bald head
+    cr.fill()
+    for i, rad in enumerate((10, 16, 22)):  # thought waves
+        cr.set_source_rgba(*ink[:3], alpha * (0.9 - i * 0.25))
+        cr.set_line_width(1.4)
+        cr.arc(x + 15.5, y + 3.5, rad, math.radians(-55), math.radians(35))
+        cr.stroke()
+    cr.set_line_cap(0)
+
+
+def magnet(cr, cx, cy):
+    """X-Men easter egg: a small horseshoe magnet with field lines (about 30 × 22 px)."""
+    cr.set_line_width(1)
+    cr.set_dash([2, 2])
+    cr.set_source_rgba(0.75, 0.85, 1, 0.45)
+    for rad in (10, 14):
+        cr.arc(cx, cy + 2, rad, math.radians(200), math.radians(340))
+        cr.stroke()
+    cr.set_dash([])
+    cr.new_path()
+    cr.arc(cx, cy, 5, math.pi, 2 * math.pi)  # the bend, opening down
+    cr.line_to(cx + 5, cy + 7)
+    cr.set_line_width(5)
+    cr.set_source_rgba(*rgba(C["ink"]))
+    cr.stroke_preserve()
+    cr.set_line_width(3.2)
+    cr.set_source_rgba(0.62, 0.2, 0.75, 1)
+    cr.stroke()
+    cr.move_to(cx - 5, cy)
+    cr.line_to(cx - 5, cy + 7)
+    cr.set_line_width(5)
+    cr.set_source_rgba(*rgba(C["ink"]))
+    cr.stroke_preserve()
+    cr.set_line_width(3.2)
+    cr.set_source_rgba(0.62, 0.2, 0.75, 1)
+    cr.stroke()
+    cr.set_source_rgba(0.88, 0.9, 0.95, 1)  # bare metal tips
+    cr.rectangle(cx - 6.6, cy + 5, 3.2, 3)
+    cr.rectangle(cx + 3.4, cy + 5, 3.2, 3)
+    cr.fill()
+
+
+def charged_card(cr, x, y, angle):
+    """X-Men easter egg: a playing card glowing pink with kinetic charge (24 × 34 px card)."""
+    cr.save()
+    cr.translate(x + 12, y + 17)
+    cr.rotate(angle)
+    cr.translate(-12, -17)
+
+    def card():
+        cr.new_path()
+        r = 3
+        cr.arc(r, r, r, math.pi, 1.5 * math.pi)
+        cr.arc(24 - r, r, r, 1.5 * math.pi, 2 * math.pi)
+        cr.arc(24 - r, 34 - r, r, 0, 0.5 * math.pi)
+        cr.arc(r, 34 - r, r, 0.5 * math.pi, math.pi)
+        cr.close_path()
+
+    for width, a in ((12, 0.12), (7, 0.25), (3.5, 0.5)):  # glow
+        card()
+        cr.set_line_width(width)
+        cr.set_source_rgba(1, 0.25, 0.8, a)
+        cr.stroke()
+    card()
+    cr.set_source_rgba(1, 0.97, 0.99, 1)
+    cr.fill_preserve()
+    cr.set_line_width(1.2)
+    cr.set_source_rgba(1, 0.3, 0.85, 1)
+    cr.stroke()
+    cr.set_source_rgba(0.82, 0.05, 0.2, 1)  # a heart in the middle, a small one in the corner
+
+    def heart(hx, hy, s):
+        cr.move_to(hx, hy + s * 0.9)
+        cr.curve_to(hx - s * 1.2, hy, hx - s * 0.6, hy - s * 0.9, hx, hy - s * 0.25)
+        cr.curve_to(hx + s * 0.6, hy - s * 0.9, hx + s * 1.2, hy, hx, hy + s * 0.9)
+        cr.close_path()
+        cr.fill()
+
+    heart(12, 18, 6)
+    heart(5, 6.5, 2.2)
+    cr.set_source_rgba(1, 0.4, 0.9, 0.9)  # sparks
+    cr.set_line_width(1.2)
+    for sx, sy, dx, dy in ((24, 2, 6, -5), (-1, 30, -6, 4), (25, 26, 7, 2)):
+        cr.move_to(sx, sy)
+        cr.line_to(sx + dx * 0.5, sy + dy * 0.2)
+        cr.line_to(sx + dx * 0.4, sy + dy * 0.7)
+        cr.line_to(sx + dx, sy + dy)
+        cr.stroke()
+    cr.restore()
+
+
+def stretchy_arm(cr, x0, y, x1):
+    """Fantastic Four easter egg: an arm stretched like rubber along the header, ending in an open gloved hand."""
+    def path():
+        cr.new_path()
+        n = int((x1 - x0) / 4)
+        for i in range(n + 1):
+            xx = x0 + (x1 - x0) * i / n
+            cr.line_to(xx, y + 1.6 * math.sin(i * 0.35) * (1 - i / n * 0.5))
+    cr.set_line_cap(1)
+    path()
+    cr.set_line_width(10)
+    cr.set_source_rgba(*rgba(C["ink"]))
+    cr.stroke()
+    path()
+    cr.set_line_width(7)
+    cr.set_source_rgba(0.22, 0.48, 0.98, 1)
+    cr.stroke()
+    path()  # stretched-rubber bands
+    cr.set_line_width(7)
+    cr.set_dash([2, 9])
+    cr.set_source_rgba(0.12, 0.3, 0.75, 1)
+    cr.stroke()
+    cr.set_dash([])
+    cr.save()
+    cr.translate(0, -2)
+    path()
+    cr.set_line_width(1.2)
+    cr.set_source_rgba(1, 1, 1, 0.5)
+    cr.stroke()
+    cr.restore()
+    hx = x1 + 2  # the hand: a palm and four fingers reaching right, thumb up
+    cr.new_path()
+    cr.rectangle(hx - 4, y - 5.5, 6, 11)  # black cuff
+    cr.set_source_rgba(*rgba(C["ink"]))
+    cr.fill()
+    shapes = [((hx + 2, y - 5), (hx + 10, y + 5))] + [((hx + 10, y - 5 + k * 2.6), (hx + 17 - abs(k - 1.5), y - 3.2 + k * 2.6))
+                                                      for k in range(4)]
+    for (ax, ay), (bx, by) in shapes:
+        cr.rectangle(ax, ay, bx - ax, by - ay)
+    cr.move_to(hx + 6, y - 5)
+    cr.line_to(hx + 9, y - 9)
+    cr.line_to(hx + 11.5, y - 8)
+    cr.line_to(hx + 9.5, y - 4)
+    cr.close_path()
+    cr.set_source_rgba(0.12, 0.25, 0.65, 1)
+    cr.fill_preserve()
+    cr.set_line_width(1)
+    cr.set_source_rgba(*rgba(C["ink"]))
+    cr.stroke()
+    for (ax, ay), (bx, by) in shapes:
+        cr.rectangle(ax, ay, bx - ax, by - ay)
+    cr.stroke()
+    cr.set_line_cap(0)
+
+
+def force_field(cr, cx, cy, r):
+    """Fantastic Four easter egg: a barely-there force-field bubble with a glint."""
+    if cairo:
+        grad = cairo.RadialGradient(cx, cy, r * 0.3, cx, cy, r)
+        grad.add_color_stop_rgba(0, 0.7, 0.9, 1, 0)
+        grad.add_color_stop_rgba(1, 0.7, 0.9, 1, 0.2)
+        cr.set_source(grad)
+        cr.arc(cx, cy, r, 0, 2 * math.pi)
+        cr.fill()
+    cr.set_dash([5, 3])
+    cr.set_line_width(1.3)
+    cr.set_source_rgba(0.8, 0.95, 1, 0.55)
+    cr.arc(cx, cy, r, 0, 2 * math.pi)
+    cr.stroke()
+    cr.set_dash([])
+    cr.set_line_width(2)
+    cr.set_source_rgba(1, 1, 1, 0.6)
+    cr.arc(cx, cy, r - 4, math.radians(200), math.radians(250))
+    cr.stroke()
+
+
+def flames(cr, x, y, w, h):
+    """Fantastic Four easter egg: wavy flame tongues with a hot yellow core, licking up from the bottom of a tile."""
+    n = max(4, int(w / 22))
+
+    def tongue(fx, fw, fh, lean):
+        cr.new_path()
+        cr.move_to(fx - fw, y + h)
+        cr.curve_to(fx - fw * 1.1, y + h - fh * 0.45, fx - fw * 0.1 + lean, y + h - fh * 0.5, fx + lean * 2, y + h - fh)
+        cr.curve_to(fx + fw * 0.2 + lean, y + h - fh * 0.6, fx + fw * 1.2, y + h - fh * 0.35, fx + fw, y + h)
+        cr.close_path()
+
+    for i in range(n):
+        fx = x + w * (i + 0.5) / n
+        fh = h * (0.6 + 0.4 * abs(math.sin(i * 1.7 + 0.4)))
+        fw = w / n * 0.55
+        lean = 3 * math.sin(i * 2.3)
+        tongue(fx, fw, fh, lean)
+        cr.set_source_rgba(1, 0.38, 0.04, 0.7)
+        cr.fill()
+        tongue(fx, fw * 0.5, fh * 0.6, lean * 0.5)
+        cr.set_source_rgba(1, 0.85, 0.25, 0.75)
+        cr.fill()
+
+
+def rock_plates(cr, x, y, w, h):
+    """Fantastic Four easter egg: a patch of orange rock plates with dark cracks, fading into the corner."""
+    cols, rows = 5, 4
+    cw, ch = w / cols, h / rows
+
+    def pt(i, j):  # fixed jitter so the rocks don't move
+        jx = math.sin(i * 12.9898 + j * 78.233) * 43758.5453 % 1 - 0.5
+        jy = math.sin(i * 39.346 + j * 11.135) * 23421.631 % 1 - 0.5
+        return x + i * cw + jx * cw * 0.5, y + j * ch + jy * ch * 0.5
+
+    for j in range(rows):
+        for i in range(cols):
+            fade = (i + j) / (cols + rows - 2)  # stronger towards the bottom-right corner
+            if fade < 0.25:
+                continue
+            cr.new_path()
+            for a, b in ((i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)):
+                cr.line_to(*pt(a, b))
+            cr.close_path()
+            cr.set_source_rgba(0.88, 0.48, 0.17, 0.75 * fade)
+            cr.fill_preserve()
+            cr.set_line_width(1.6)
+            cr.set_source_rgba(0.3, 0.13, 0.03, 0.85 * fade)
+            cr.stroke()
+            px, py = pt(i, j)
+            cr.set_source_rgba(1, 0.8, 0.55, 0.35 * fade)  # lit edge
+            cr.move_to(px + 2, py + 2)
+            cr.line_to(px + cw * 0.5, py + 2.5)
+            cr.set_line_width(1)
+            cr.stroke()
+
+
 class RingGauge(Gtk.DrawingArea if Gtk else object):
     """Segmented 270° ring with peak hold, threshold ticks and a 60 s graph in the opening."""
 
@@ -2144,12 +2500,14 @@ class RingGauge(Gtk.DrawingArea if Gtk else object):
                 tick(limit, r + 7, r + 12, rgba(STATUS_COLOR[lvl], 0.9), 2)
         if m.peak is not None:
             tick(m.peak, r - 7, r + 7, RGBA["peak"], 2)
-        if THEME["style"] == "comic" and m.key == "gpu":  # hidden: the "optic beam" gauge wears a visor
+        if "visor" in THEME["eggs"] and m.key == "gpu":  # hidden: the "optic beam" gauge wears a visor
             ruby_visor(cr, cx, cy - r * 0.64)
+        if "field" in THEME["eggs"] and m.key == "ram":  # hidden: a force-field bubble around the value
+            force_field(cr, cx, cy - 6, r * 0.62)
         draw_text(cr, self, cx, cy - 22, m.text, font(MONO_FONT, 27, Pango.Weight.BOLD), rgba(level_color(m.level)), align="center")
         color = STATUS_COLOR[zone(m, m.value or 0)]
         sparkline(cr, cx - r * 0.62, cy + r * 0.32, r * 1.24, r * 0.42, m.history, m.scale, color)
-        if THEME["style"] == "hud" and cairo:  # tail-light trail of a speeding bike along the bottom
+        if "trail" in THEME["eggs"] and cairo:  # tail-light trail of a speeding bike along the bottom
             grad = cairo.LinearGradient(14, 0, W - 16, 0)
             grad.add_color_stop_rgba(0, *rgba(C["trail"], 0))
             grad.add_color_stop_rgba(1, *rgba(C["trail"], 0.75))
@@ -2202,6 +2560,10 @@ class MetricTile(Gtk.DrawingArea if Gtk else object):
         m = self.metric
         if not m:
             return
+        if "flames" in THEME["eggs"] and m.key == "cpu_temp":  # hidden: flames licking up the heat tile
+            flames(cr, 4, H - 30, W - 14, 24)
+        if "magnet" in THEME["eggs"] and m.key == "usb":  # hidden: a magnet and its field lines
+            magnet(cr, W - 42, 8)
         pad = 11
         lw, _ = draw_text(cr, self, pad, 5, spaced(m.label, C["accent"], 1.2), font(TITLE_FONT, 11, Pango.Weight.HEAVY),
                           (1, 1, 1, 1), markup=True)
@@ -2253,6 +2615,10 @@ class TopApps(Gtk.DrawingArea if Gtk else object):
     def on_draw(self, widget, cr):
         W, H = self.get_allocated_width(), self.get_allocated_height()
         panel(cr, W, H)
+        if "card" in THEME["eggs"]:  # hidden: a playing card charged with kinetic energy
+            charged_card(cr, W - 44, H - 52, -0.3)
+        if "rocks" in THEME["eggs"]:  # hidden: a corner of orange rock plates
+            rock_plates(cr, W - 96, H - 64, 88, 56)
         y, pad = 8, 12
         name_w, val_w = W * 0.36, 74
         for (key, title, sub), (_, _, color) in zip(self.GROUPS, SERIES):
@@ -2504,13 +2870,40 @@ class ThemeMenu:
             item.connect("toggled", self.on_toggled, key)
             self.menu.append(item)
             self.items[key] = item
+        self.menu.append(Gtk.SeparatorMenuItem())
+        pick = Gtk.MenuItem(label="Background picture…")
+        pick.set_tooltip_text("Show a picture from your computer behind this theme")
+        pick.connect("activate", self.on_pick)
+        self.menu.append(pick)
+        self.remove_item = Gtk.MenuItem(label="Remove background picture")
+        self.remove_item.connect("activate", lambda *_: self.window.set_background(None))
+        self.menu.append(self.remove_item)
+        self.menu.connect("show", lambda *_: self.sync())
         self.menu.show_all()
         self.sync()
+
+    def on_pick(self, _item):
+        dialog = Gtk.FileChooserDialog(title=f"Background picture for {THEME['label']}", transient_for=self.window,
+                                       action=Gtk.FileChooserAction.OPEN)
+        dialog.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Use picture", Gtk.ResponseType.ACCEPT)
+        images = Gtk.FileFilter()
+        images.set_name("Pictures")
+        images.add_pixbuf_formats()
+        dialog.add_filter(images)
+        pictures = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_PICTURES)
+        if pictures:
+            dialog.set_current_folder(pictures)
+        response = dialog.run()
+        path = dialog.get_filename()
+        dialog.destroy()
+        if response == Gtk.ResponseType.ACCEPT and path:
+            self.window.set_background(path)
 
     def sync(self):
         self.syncing = True
         self.items.get(THEME["key"], self.items[DEFAULT_THEME]).set_active(True)
         self.syncing = False
+        self.remove_item.set_sensitive(bool(self.window.background_path()))
 
     def on_toggled(self, item, key):
         if item.get_active() and not self.syncing and key != THEME["key"]:
@@ -2652,7 +3045,7 @@ class HeaderBanner(Gtk.DrawingArea if Gtk else object):
             self.draw_hud_block(cr, W, H, bw)
         color = STATUS_COLOR[self.level] if self.level in ("warn", "bad") else STATUS_COLOR["ok"]
         alpha = 0.6 + 0.4 * abs(math.sin(time.time() * 3)) if self.level == "bad" else 1.0
-        x0, right = bw + 6, 190
+        x0, right = bw + 6, 260 if "beast" in THEME["eggs"] else 190
         draw_text(cr, self, x0, 5, f"{GLYPH[self.level if self.level != 'info' else 'ok']}  {self.headline.upper()}",
                   font(TITLE_FONT, 19, Pango.Weight.HEAVY), rgba(color, alpha), width=W - x0 - right)
         draw_text(cr, self, x0, 32, self.sub, font(BODY_FONT, 12), rgba(C["text"], 0.85), width=W - x0 - right)
@@ -2674,7 +3067,7 @@ class HeaderBanner(Gtk.DrawingArea if Gtk else object):
             draw_text(cr, self, x, y, spaced("LAG MONITOR", "#ffffff", spacing), desc, RGBA["title"], markup=True)
 
     def draw_hud_block(self, cr, W, H, bw):
-        cr.set_source_rgba(*rgba(C["panel"], 0.96))
+        cr.set_source_rgba(*rgba(C["panel"], 0.96 * PANEL_OPACITY[0]))
         cr.rectangle(0, 0, W, H)
         cr.fill()
         cr.move_to(0, 0)
@@ -2699,8 +3092,8 @@ class HeaderBanner(Gtk.DrawingArea if Gtk else object):
             cr.fill()
 
     def draw_comic_block(self, cr, W, H, bw):
-        """Blue strip with speed lines and claw marks, a yellow slanted caption block in black ink, a yellow underline."""
-        cr.set_source_rgba(*rgba(C["panel"]))
+        """Blue strip with speed lines, a slanted caption block in black ink, an underline, and the theme's hidden details."""
+        cr.set_source_rgba(*rgba(C["panel"], PANEL_OPACITY[0]))
         cr.rectangle(0, 0, W, H)
         cr.fill()
         cr.save()
@@ -2715,7 +3108,8 @@ class HeaderBanner(Gtk.DrawingArea if Gtk else object):
             cr.close_path()
         cr.fill()
         halftone(cr, W - 360, 0, 360, H, RGBA["scan"], step=6)
-        claw_marks(cr, W - 250, -4, H + 8)  # hidden: three claw slashes torn through the strip
+        if "claws" in THEME["eggs"]:  # hidden: three claw slashes torn through the strip
+            claw_marks(cr, W - 112, -4, H + 8)
         cr.restore()
         cr.set_source_rgba(*rgba(C["ink"]))  # ink outline of the strip
         cr.set_line_width(3)
@@ -2749,9 +3143,18 @@ class HeaderBanner(Gtk.DrawingArea if Gtk else object):
         cr.stroke()
         self.title(cr, 14, 2, 1.5)
         draw_text(cr, self, 16, 40, THEME["tagline"], font(TITLE_FONT, 12), RGBA["tagline"])
-        cr.set_source_rgba(*rgba(C["trail"]))  # underline
-        cr.rectangle(bw - 20, H - 5.5, W - bw + 20 - 3, 2.5)
-        cr.fill()
+        if "stretch" in THEME["eggs"]:  # hidden: an elastic arm stretched all along the strip
+            stretchy_arm(cr, bw - 16, H - 6, W - 240)
+        else:
+            cr.set_source_rgba(*rgba(C["trail"]))  # underline
+            cr.rectangle(bw - 20, H - 5.5, W - bw + 20 - 3, 2.5)
+            cr.fill()
+        if "beast" in THEME["eggs"]:  # hidden: a blue furry friend hanging on to the top edge
+            cr.save()
+            cr.translate(W - 236, 0)
+            cr.scale(1.3, 1.3)
+            beast_peek(cr, 0, 0)
+            cr.restore()
 
 
 class Timeline(Gtk.DrawingArea if Gtk else object):
@@ -2821,8 +3224,10 @@ class Timeline(Gtk.DrawingArea if Gtk else object):
         def Y(v):
             return pad_t + ph - min(v, ymax) / ymax * ph
 
-        if THEME["style"] == "hud":  # hidden: a capsule bike racing through the chart
+        if "bike" in THEME["eggs"]:  # hidden: a capsule bike racing through the chart
             capsule_bike(cr, pad_l + pw * 0.78, pad_t + 6, C["trail"], 0.3)
+        if "telepath" in THEME["eggs"]:  # hidden: a telepath in a wheelchair, reaching out
+            telepath(cr, pad_l + 14, pad_t + 2, 0.5)
         cr.set_line_width(1)
         for frac in (0, 0.5, 1):
             yy = round(Y(ymax * frac)) + 0.5
@@ -3043,6 +3448,8 @@ class MainWindow(Gtk.ApplicationWindow if Gtk else object):
         outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         outer.set_border_width(10)
         self.add(outer)
+        self.bg_cache = None  # (path, width, height, scaled pixbuf) of the background picture
+        outer.connect("draw", self.draw_background)
         self.header = HeaderBanner(store.started)
         outer.pack_start(self.header, False, False, 0)
 
@@ -3153,12 +3560,60 @@ class MainWindow(Gtk.ApplicationWindow if Gtk else object):
         GLib.timeout_add(120, self.pulse)
         self.refresh()
 
+    def background_path(self):
+        path = (self.settings.get("backgrounds") or {}).get(THEME["key"])
+        return path if path and os.path.isfile(path) else None
+
+    def set_background(self, path):
+        """Show a picture of the user's own behind this theme (None removes it). Kept only in settings.json."""
+        backgrounds = dict(self.settings.get("backgrounds") or {})
+        if path:
+            backgrounds[THEME["key"]] = path
+        else:
+            backgrounds.pop(THEME["key"], None)
+        self.settings["backgrounds"] = backgrounds
+        save_settings(self.settings)
+        self.set_theme(THEME["key"])
+
+    def draw_background(self, widget, cr):
+        """The theme's background picture, cover-fitted and darkened, under every card."""
+        path = self.background_path()
+        if not path:
+            return False
+        a = widget.get_allocation()
+        key = (path, a.width, a.height)
+        if not self.bg_cache or self.bg_cache[:3] != key:
+            try:
+                src = GdkPixbuf.Pixbuf.new_from_file(path)
+                k = max(a.width / src.get_width(), a.height / src.get_height())
+                w, h = max(1, round(src.get_width() * k)), max(1, round(src.get_height() * k))
+                self.bg_cache = (*key, src.scale_simple(w, h, GdkPixbuf.InterpType.BILINEAR))
+            except GLib.Error as err:
+                self.say(f"Couldn't open the background picture: {err.message}")
+                self.bg_cache = (*key, None)
+        pix = self.bg_cache[3]
+        if pix is None:
+            return False
+        cr.save()
+        Gdk.cairo_set_source_pixbuf(cr, pix, (a.width - pix.get_width()) / 2, (a.height - pix.get_height()) / 2)
+        cr.paint_with_alpha(0.75)
+        cr.set_source_rgba(*rgba(C["bg"], 0.35))  # keep the text readable
+        cr.paint()
+        cr.restore()
+        return False
+
     def load_css(self):
         screen = Gdk.Screen.get_default()
         if self.provider:
             Gtk.StyleContext.remove_provider_for_screen(screen, self.provider)
         self.provider = Gtk.CssProvider()
         css = theme_css()
+        PANEL_OPACITY[0] = 0.72 if self.background_path() else 1.0
+        if self.background_path():  # let the picture show through the lists too
+            tree = ", ".join(str(round(x * 255)) for x in hex_rgb(THEME["css"]["tree_bg"]))
+            css += (f"window.lm-window treeview.view {{ background-color: rgba({tree}, 0.75); }}\n"
+                    "window.lm-window scrolledwindow { background-color: transparent; }\n"
+                    f".lm-card {{ background-color: rgba({tree}, 0.85); }}\n")
         try:
             self.provider.load_from_data(css.encode())
         except GLib.Error:  # very old GTK without gradients: drop the scanlines / dots

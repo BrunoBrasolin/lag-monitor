@@ -46,7 +46,7 @@ GTK too): `lag-monitor --report`. Remove it (and its login entry) with `./instal
 
 ## The window
 
-Two looks to pick from with the **THEME** button at the bottom of the window (or *Theme* in the tray menu). The
+Three looks to pick from with the **THEME** button at the bottom of the window (or *Theme* in the tray menu). The
 switch is instant and is remembered in `~/.config/lag-monitor/settings.json` (`"theme"`):
 
 - **Neo-Tokyo 2019 (Akira)** (default): a dark red-and-black cyberpunk HUD inspired by the film, with heavy poster
@@ -57,8 +57,20 @@ switch is instant and is remembered in `~/.config/lag-monitor/settings.json` (`"
   in black ink outlines, hard drop shadows, halftone dots and slanted lettering. Every gauge gets a caption: CPU is
   the *power level*, monitor and USB checks are *Cerebro scans*, the cores are the *team roster*, problems are under
   *Sentinel watch* (a serious one is a *Sentinel alert*), the timeline is the *Danger Room replay*, and the latest
-  freeze on it gets a *KRAKOOM!* burst. Hidden in it: claw slashes torn through the header and a ruby visor on the
-  *optic beam* gauge. Here "fine" is yellow, warnings orange and problems red.
+  freeze on it gets a *KRAKOOM!* burst. Hidden in it: a furry blue friend in glasses hanging on to the top of the
+  header, claw slashes behind the clock, a ruby visor on the *optic beam* gauge, a telepath in his wheelchair in the
+  timeline, a magnet on the USB tile (*magnetic field*) and a kinetically charged playing card under the top apps. Here "fine" is yellow, warnings orange and problems red.
+
+- **Fantastic Four (Baxter HQ)**: the same comic-book panels in the team's blue and white. Captions like
+  *stretch load*, *force field*, *Negative Zone*, *flame on* and *Doom watch* (a serious problem is a *Doom alert*), a
+  *CLOBBER!* burst on the latest freeze, and one hidden detail per member: an arm stretched like rubber along the
+  header, a force-field bubble on the RAM gauge, flames licking up the CPU temperature tile and a patch of orange rock
+  plates under the top apps.
+
+**Background picture:** under the THEME button (or *Theme* in the tray menu), *Background picture…* puts any picture
+from your computer behind the current theme. Each theme keeps its own; the cards turn slightly see-through so it shows,
+and *Remove background picture* takes it away. The path is saved in `settings.json` (`"backgrounds"`); the picture
+itself never leaves your computer.
 
 Original art only: the themes borrow names, wording, colours and mood, and the hidden details are simple shapes
 drawn in code, not logos, emblems, pictures or characters.
@@ -110,7 +122,7 @@ app was closed. Serious problems also raise a desktop notification (can be turne
 ## Files and privacy
 
 - Log: `~/.local/state/lag-monitor/events.log` (freezes and problems, kept between runs).
-- Settings: `~/.config/lag-monitor/settings.json` (what closing the window does, the theme).
+- Settings: `~/.config/lag-monitor/settings.json` (what closing the window does, the theme, background pictures).
 - **Copy report** puts a full text report on the clipboard. It lists your running apps and USB device names,
   so check it before posting it anywhere public.
 - Nothing leaves your computer: the app only reads local files and logs.
