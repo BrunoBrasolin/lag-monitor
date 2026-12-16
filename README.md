@@ -50,30 +50,28 @@ Three looks to pick from with the **THEME** button at the bottom of the window (
 switch is instant and is remembered in `~/.config/lag-monitor/settings.json` (`"theme"`):
 
 - **Neo-Tokyo 2019 (Akira)** (default): a dark red-and-black cyberpunk HUD inspired by the film, with heavy poster
-  type, Japanese labels, scanlines and bike tail-light trails under the gauges. Its wording follows suit: the header
+  type, Japanese labels, scanlines and tail-light trails under the gauges. Its wording follows suit: the header
   reads *NEO-TOKYO 2019* and *PROJECT No.28*, calm is "Neo-Tokyo is calm", a serious problem is a *Psychic surge*,
-  and the cores are the *capsule squad* (カプセル隊). Look for the capsule bike racing through the timeline.
+  and the cores are the *capsule squad* (カプセル隊).
 - **Mutant Academy (X-Men)**: bold yellow on deep blue like the comics and the 90s cartoon, with comic-book panels
   in black ink outlines, hard drop shadows, halftone dots and slanted lettering. Every gauge gets a caption: CPU is
   the *power level*, monitor and USB checks are *Cerebro scans*, the cores are the *team roster*, problems are under
   *Sentinel watch* (a serious one is a *Sentinel alert*), the timeline is the *Danger Room replay*, and the latest
-  freeze on it gets a *KRAKOOM!* burst. Hidden in it: a furry blue friend in glasses hanging on to the top of the
-  header, claw slashes behind the clock, a ruby visor on the *optic beam* gauge, a telepath in his wheelchair in the
-  timeline, a magnet on the USB tile (*magnetic field*) and a kinetically charged playing card under the top apps. Here "fine" is yellow, warnings orange and problems red.
-
-- **Fantastic Four (Baxter HQ)**: the same comic-book panels in the team's blue and white. Captions like
-  *stretch load*, *force field*, *Negative Zone*, *flame on* and *Doom watch* (a serious problem is a *Doom alert*), a
-  *CLOBBER!* burst on the latest freeze, and one hidden detail per member: an arm stretched like rubber along the
-  header, a force-field bubble on the RAM gauge, flames licking up the CPU temperature tile and a patch of orange rock
-  plates under the top apps.
+  freeze on it gets a *KRAKOOM!* burst.
+- **Fantastic Four (retro-futurist)**: the 1960s Space Age look of *The Fantastic Four: First Steps* — mid-century
+  modern / Googie retro-futurism: rounded picture-tube cards with a soft vignette, warm teal, cream and burnt orange
+  with the team's light blue, a cream title pill, Space Age stripes, a Googie starburst and URW Gothic lettering.
+  Captions like *stretch load*, *force field*, *Negative Zone*, *flame on* and *Galactus watch* (a serious problem is
+  a *Galactus alert*), *EARTH-828* in the header, *H.E.R.B.I.E. online* in the footer and a *CLOBBER!* burst on the
+  latest freeze.
 
 **Background picture:** under the THEME button (or *Theme* in the tray menu), *Background picture…* puts any picture
 from your computer behind the current theme. Each theme keeps its own; the cards turn slightly see-through so it shows,
 and *Remove background picture* takes it away. The path is saved in `settings.json` (`"backgrounds"`); the picture
 itself never leaves your computer.
 
-Original art only: the themes borrow names, wording, colours and mood, and the hidden details are simple shapes
-drawn in code, not logos, emblems, pictures or characters.
+The app draws no characters and ships no pictures: the themes borrow names, wording, colours and style. To see the
+characters themselves, use *Background picture…* with pictures you saved yourself.
 
 Both are laid out like the hardware monitors gamers already know:
 

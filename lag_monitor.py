@@ -1637,7 +1637,7 @@ THEMES = {
         "jp": True,  # small Japanese sub-labels next to the headings
         "tagline": "ラグ監視 // NEO-TOKYO 2019",
         "subs": {"cores": "カプセル隊", "tray": "ネオ東京"},
-        "eggs": {"bike", "trail"},  # hidden details drawn by this theme  # sub-labels by widget key (else the Japanese one)
+        "eggs": {"trail"},  # extra decoration drawn by this theme  # sub-labels by widget key (else the Japanese one)
         "words": {
             "ok_headline": "Neo-Tokyo is calm — system nominal",
             "warn_prefix": "Lagging",
@@ -1698,7 +1698,7 @@ THEMES = {
             "usb": "MAGNETIC FIELD", "cores": "TEAM ROSTER", "tray": "CEREBRO", "timeline": "DANGER ROOM REPLAY · ",
             "problems": "SENTINEL WATCH", "top": "MOST WANTED", "log": "MISSION LOG",
         },
-        "eggs": {"claws", "visor", "card", "telepath", "magnet", "beast"},
+        "eggs": set(),
         "words": {
             "ok_headline": "All quiet at the academy — system nominal",
             "warn_prefix": "Lagging",
@@ -1767,46 +1767,84 @@ tooltip.background { border: 2px solid #03050d; }
         },
     },
 }
-def _fantastic_theme():
-    t = {k: (dict(v) if isinstance(v, dict) else v) for k, v in THEMES["comic"].items()}
-    swap = {"#ffd21f": "#f4f7ff", "#142a70": "#1a3f99", "#1d3790": "#2450b5"}
-    extra = t["css"]["extra"]
-    for a, b in swap.items():
-        extra = extra.replace(a, b)
-    t.update(
-        label="Fantastic Four (Baxter HQ)",
-        short="FANTASTIC",
-        tagline="BAXTER HQ // FANTASTIC WATCH",
-        colors={"bg": "#06112e", "panel": "#1a3f99", "panel2": "#2450b5", "accent": "#f4f7ff", "text": "#ffffff",
-                "muted": "#c3d4f7", "dim": "#8ea6da", "ink": "#03050d", "trail": "#f4f7ff"},
-        rgba={"peak": (1, 0.86, 0.3, 0.95), "scan": (1, 1, 1, 0.07), "title": (0.1, 0.25, 0.62, 1),
-              "title_shadow": (0.02, 0.03, 0.08, 1), "tagline": (0.1, 0.2, 0.5, 0.95),
-              "block_scan": (0.1, 0.25, 0.62, 0.16)},
-        status={"ok": "#5fd8ff", "info": "#c7d6ff", "warn": "#ff9a1a", "bad": "#ff2d3d"},
-        series=("#ffe14d", "#ff6fb0", "#8fe04a"),
-        subs={
-            "cpu": "STRETCH LOAD", "gpu": "TORCH OUTPUT", "ram": "FORCE FIELD", "swap": "NEGATIVE ZONE",
-            "cpu_wait": "WAITING ROOM", "mem_wait": "RECALL", "io_full": "DISK DRAG", "swpin": "ZONE RETURNS",
-            "cpu_temp": "FLAME ON", "gpu_temp": "HOT STREAK", "freeze": "CLOBBER!", "monitor": "BAXTER SCAN",
-            "usb": "PORTAL LINK", "cores": "THE FOUR", "tray": "BAXTER HQ", "timeline": "LAB REPLAY · ",
-            "problems": "DOOM WATCH", "top": "MOST WANTED", "log": "MISSION LOG",
-        },
-        words={
-            "ok_headline": "All quiet at Baxter HQ — system nominal",
-            "warn_prefix": "Lagging",
-            "bad_prefix": "Doom alert",
-            "clear_sub": "Nothing is slowing the PC down right now. No sign of Doom.",
-            "since": "ON DUTY SINCE {}",
-            "footer": "BAXTER LINK OK · MONITOR LOAD {:.1f}% CPU",
-            "sfx": "CLOBBER!",
-        },
-        eggs={"stretch", "field", "flames", "rocks"},
-    )
-    t["css"] = dict(t["css"], card="#16388a", tree_bg="#0b1a45", tree_fg="#eef3ff", extra=extra)
-    return t
+THEMES["fantastic"] = {
+    "label": "Fantastic Four (retro-futurist)",
+    "short": "FANTASTIC",
+    "style": "retro",  # 1960s Space Age / Googie: rounded picture-tube cards, warm teal, cream and burnt orange
+    "jp": False,
+    "tagline": "BAXTER HQ // EARTH-828",
+    "subs": {
+        "cpu": "STRETCH LOAD", "gpu": "TORCH OUTPUT", "ram": "FORCE FIELD", "swap": "NEGATIVE ZONE",
+        "cpu_wait": "WAITING ROOM", "mem_wait": "RECALL", "io_full": "DISK DRAG", "swpin": "ZONE RETURNS",
+        "cpu_temp": "FLAME ON", "gpu_temp": "HOT STREAK", "freeze": "CLOBBER!", "monitor": "BAXTER SCAN",
+        "usb": "PORTAL LINK", "cores": "THE FOUR", "tray": "BAXTER HQ", "timeline": "LAB REPLAY · ",
+        "problems": "GALACTUS WATCH", "top": "MOST WANTED", "log": "MISSION LOG",
+    },
+    "words": {
+        "ok_headline": "All quiet at Baxter HQ — system nominal",
+        "warn_prefix": "Lagging",
+        "bad_prefix": "Galactus alert",
+        "clear_sub": "Nothing is slowing the PC down right now. No sign of Galactus.",
+        "since": "ON DUTY SINCE {}",
+        "footer": "H.E.R.B.I.E. ONLINE · MONITOR LOAD {:.1f}% CPU",
+        "sfx": "CLOBBER!",
+    },
+    "eggs": set(),
+    "colors": {
+        "bg": "#0f2026",
+        "panel": "#173540",
+        "panel2": "#21454f",
+        "accent": "#8cc8ec",  # the team's light blue: headings and frames
+        "block": "#f3e7cf",  # cream title block
+        "text": "#f6ecd9",
+        "muted": "#b9cbc6",
+        "dim": "#7f9893",
+        "ink": "#091318",
+        "trail": "#e8692c",  # burnt orange stripe
+        "trail2": "#f2b441",  # mustard stripe
+    },
+    "rgba": {
+        "peak": (1, 1, 1, 0.9),
+        "scan": (0, 0, 0, 0.3),  # picture-tube vignette at the card edges
+        "title": (0.11, 0.33, 0.5, 1),
+        "title_shadow": None,
+        "tagline": (0.78, 0.33, 0.1, 1),
+        "block_scan": (0, 0, 0, 0),
+    },
+    "status": {"ok": "#7fe0c9", "info": "#a9c8ff", "warn": "#ffb347", "bad": "#ff4b3e"},
+    "series": ("#8cc8ec", "#f78fb3", "#c9dc72"),
+    "fonts": {
+        "title": "URW Gothic, Century Gothic, Futura, Montserrat, DejaVu Sans, Sans",
+        "mono": "Cascadia Mono, Fira Code, Ubuntu Sans Mono, DejaVu Sans Mono, Monospace",
+        "body": "Ubuntu Sans, Noto Sans, DejaVu Sans, Sans",
+        "title_italic": False,
+        "title_weight": None,
+    },
+    "css": {
+        "bg_image": "background-image: radial-gradient(ellipse at top, rgba(140,200,236,0.10), transparent 70%);",
+        "card": "#173540",
+        "tree_bg": "#122a32",
+        "tree_fg": "#f1e8d6",
+        "sel_fg": "#091318",
+        "extra": """
+window.lm-window .lm-card { border-radius: 12px; border: 1px solid rgba(140, 200, 236, 0.3); border-left-width: 4px; }
+window.lm-window scrolledwindow { border-radius: 10px; border-color: rgba(140, 200, 236, 0.4); }
+window.lm-window treeview.view header button { border-color: rgba(140, 200, 236, 0.3); }
+window.lm-window button.lm-btn { border-radius: 16px; border: 1px solid #8cc8ec; background-color: #173540; padding: 3px 16px; }
+window.lm-window button.lm-btn:hover { background-color: #21454f; }
+window.lm-window button.lm-btn-hot { background-color: #e8692c; border-color: #e8692c; }
+window.lm-window button.lm-btn:disabled { border-color: rgba(140, 200, 236, 0.3); }
+window.lm-window button.lm-btn:active, window.lm-window button.lm-btn:checked { background-color: #8cc8ec; }
+window.lm-window button.lm-btn:active label, window.lm-window button.lm-btn:checked label { color: #091318; }
+messagedialog.lm-window .dialog-action-box button { border-radius: 14px; border-color: #8cc8ec; }
+messagedialog.lm-window .dialog-action-box button.lm-accent { background-color: #e8692c; }
+menu.lm-menu { border-radius: 10px; border-color: #8cc8ec; }
+menu.lm-menu menuitem:hover { background-color: rgba(140, 200, 236, 0.35); }
+tooltip.background { border-radius: 8px; border-color: #8cc8ec; }
+""",
+    },
+}
 
-
-THEMES["fantastic"] = _fantastic_theme()
 DEFAULT_THEME = "neo-red"
 
 # The live theme. These are filled (in place) by apply_theme() and read at draw time.
@@ -1925,8 +1963,59 @@ def panel(cr, w, h, cut=10, accent=True):
     """A card in the theme's style."""
     if THEME["style"] == "comic":
         comic_panel(cr, w, h, accent)
+    elif THEME["style"] == "retro":
+        retro_panel(cr, w, h, accent)
     else:
         hud_panel(cr, w, h, cut, accent)
+
+
+def rounded(cr, x, y, w, h, r):
+    cr.new_path()
+    cr.arc(x + w - r, y + r, r, -math.pi / 2, 0)
+    cr.arc(x + w - r, y + h - r, r, 0, math.pi / 2)
+    cr.arc(x + r, y + h - r, r, math.pi / 2, math.pi)
+    cr.arc(x + r, y + r, r, math.pi, 1.5 * math.pi)
+    cr.close_path()
+
+
+def retro_panel(cr, w, h, accent=True):
+    """A 1960s picture-tube card: rounded corners, a soft dark vignette at the edges, a thin light-blue rim."""
+    rounded(cr, 1, 1, w - 2, h - 2, 14)
+    cr.set_source_rgba(*rgba(C["panel"], PANEL_OPACITY[0]))
+    cr.fill_preserve()
+    if cairo:
+        cr.save()
+        cr.clip_preserve()
+        grad = cairo.RadialGradient(w / 2, h / 2, min(w, h) * 0.35, w / 2, h / 2, max(w, h) * 0.75)
+        grad.add_color_stop_rgba(0, *RGBA["scan"][:3], 0)
+        grad.add_color_stop_rgba(1, *RGBA["scan"])
+        cr.set_source(grad)
+        cr.fill_preserve()
+        cr.restore()
+    cr.set_line_width(1.5)
+    cr.set_source_rgba(*rgba(C["accent"], 0.45))
+    cr.stroke()
+    if accent:  # a short burnt-orange stripe over a mustard one on the top edge
+        for i, key in enumerate(("trail", "trail2")):
+            rounded(cr, 18 + i * 4, 0.5 + i * 3, 30 - i * 4, 2.6, 1.3)
+            cr.set_source_rgba(*rgba(C[key]))
+            cr.fill()
+
+
+def starburst(cr, cx, cy, r, color):
+    """Googie starburst: thin spikes of two lengths around a small dot."""
+    cr.set_source_rgba(*color)
+    cr.set_line_cap(1)
+    for i in range(12):
+        a = math.pi * 2 * i / 12
+        k = 1.0 if i % 2 == 0 else 0.55
+        cr.move_to(cx + r * 0.18 * math.cos(a), cy + r * 0.18 * math.sin(a))
+        cr.line_to(cx + r * k * math.cos(a), cy + r * k * math.sin(a))
+        cr.set_line_width(1.6 if i % 2 == 0 else 1.1)
+        cr.stroke()
+    cr.arc(cx, cy, r * 0.16, 0, 2 * math.pi)
+    cr.fill()
+    cr.set_line_cap(0)
 
 
 def halftone(cr, x, y, w, h, color, step=6, corner="right"):
@@ -2044,403 +2133,6 @@ def sparkline(cr, x, y, w, h, values, scale, color, warn=None):
     cr.stroke()
 
 
-def claw_marks(cr, x, y, h):
-    """Easter egg of the comic theme: three parallel claw slashes, dark cuts with a light edge."""
-    for i in range(3):
-        x0, x1 = x + i * 17, x + i * 17 - h * 0.45
-        bulge = 4.5
-        cr.new_path()
-        cr.move_to(x0, y)
-        cr.curve_to(x0 - h * 0.15 + bulge, y + h * 0.35, x1 + h * 0.15 + bulge, y + h * 0.65, x1, y + h)
-        cr.curve_to(x1 + h * 0.15 - bulge, y + h * 0.65, x0 - h * 0.15 - bulge, y + h * 0.35, x0, y)
-        cr.close_path()
-        cr.set_source_rgba(*rgba(C["ink"], 0.8))
-        cr.fill()
-        cr.move_to(x0 + 0.5, y + 3)
-        cr.curve_to(x0 - h * 0.15 + bulge + 1, y + h * 0.35, x1 + h * 0.15 + bulge + 1, y + h * 0.65, x1 + 0.5, y + h - 3)
-        cr.set_line_width(1)
-        cr.set_source_rgba(1, 1, 1, 0.3)
-        cr.stroke()
-
-
-def ruby_visor(cr, cx, cy, w=36, h=7):
-    """Easter egg of the comic theme: a small wraparound ruby visor with its glow."""
-    def band():
-        cr.new_path()
-        cr.move_to(cx - w / 2, cy - h / 2 + 1)
-        cr.curve_to(cx - w / 4, cy - h / 2 - 1.5, cx + w / 4, cy - h / 2 - 1.5, cx + w / 2, cy - h / 2 + 1)
-        cr.line_to(cx + w / 2 - 2, cy + h / 2)
-        cr.curve_to(cx + w / 4, cy + h / 2 - 1, cx - w / 4, cy + h / 2 - 1, cx - w / 2 + 2, cy + h / 2)
-        cr.close_path()
-
-    band()
-    cr.set_source_rgba(0.95, 0.1, 0.3, 0.25)  # glow
-    cr.set_line_width(5)
-    cr.stroke()
-    band()
-    if cairo:
-        grad = cairo.LinearGradient(0, cy - h / 2, 0, cy + h / 2)
-        grad.add_color_stop_rgba(0, 1.0, 0.45, 0.55, 1)
-        grad.add_color_stop_rgba(1, 0.7, 0.02, 0.15, 1)
-        cr.set_source(grad)
-    else:
-        cr.set_source_rgba(0.85, 0.05, 0.2, 1)
-    cr.fill_preserve()
-    cr.set_line_width(1.5)
-    cr.set_source_rgba(*rgba(C["ink"]))
-    cr.stroke()
-
-
-def capsule_bike(cr, x, y, color, alpha):
-    """Easter egg of the HUD theme: a low capsule motorbike and its rider (72 × 30 px, facing right), light trails behind."""
-    if cairo:
-        for i, (dy, length) in enumerate(((10, 70), (15, 120), (21, 55))):
-            grad = cairo.LinearGradient(x - length, 0, x + 8, 0)
-            grad.add_color_stop_rgba(0, *rgba(color, 0))
-            grad.add_color_stop_rgba(1, *rgba(color, alpha))
-            cr.set_source(grad)
-            cr.rectangle(x - length, y + dy, length + 8, 1.8 if i == 1 else 1.2)
-            cr.fill()
-    cr.set_source_rgba(*rgba(color, alpha))
-    for wx in (x + 13, x + 59):  # spoked-free disc wheels: tyre ring and hub
-        cr.new_path()
-        cr.arc(wx, y + 23, 6.5, 0, 2 * math.pi)
-        cr.set_line_width(3)
-        cr.stroke()
-        cr.arc(wx, y + 23, 2, 0, 2 * math.pi)
-        cr.fill()
-    cr.new_path()  # tail, seat, crouched rider, rounded front cowl over the front wheel
-    cr.move_to(x + 2, y + 14)
-    cr.curve_to(x + 4, y + 10, x + 8, y + 9, x + 14, y + 9)
-    cr.line_to(x + 28, y + 11)
-    cr.curve_to(x + 31, y + 3, x + 38, y + 0, x + 45, y + 2)  # rider's back up to the helmet
-    cr.curve_to(x + 50, y + 3, x + 52, y + 6, x + 50, y + 9)
-    cr.curve_to(x + 60, y + 6, x + 70, y + 10, x + 71, y + 19)  # front cowl
-    cr.line_to(x + 66, y + 20)
-    cr.curve_to(x + 64, y + 15, x + 54, y + 15, x + 52, y + 20)  # front wheel arch
-    cr.line_to(x + 20, y + 20)
-    cr.curve_to(x + 18, y + 16, x + 9, y + 16, x + 7, y + 19)  # rear wheel arch
-    cr.close_path()
-    cr.fill()
-    cr.set_source_rgba(1, 1, 1, alpha * 0.7)  # visor glint on the helmet
-    cr.move_to(x + 44, y + 4)
-    cr.line_to(x + 49, y + 5.5)
-    cr.set_line_width(1.2)
-    cr.stroke()
-
-
-def beast_peek(cr, x, y):
-    """X-Men easter egg: a blue, furry, bespectacled friend peeking over the top edge, big hands gripping it."""
-    fur, shade = hex_rgb("#3b63e6"), hex_rgb("#1f3a99")
-
-    def blob(path_fn):
-        path_fn()
-        cr.set_source_rgba(*fur, 1)
-        cr.fill_preserve()
-        cr.set_source_rgba(*rgba(C["ink"]))
-        cr.set_line_width(1.6)
-        cr.stroke()
-
-    def head():
-        cr.new_path()
-        cx, cy, n = x + 36, y + 9, 40
-        for i in range(n + 1):  # a shaggy outline: the radius wobbles into tufts
-            a = math.pi * 2 * i / n
-            k = 1 + 0.12 * math.sin(a * 11) + (0.18 if math.sin(a) < -0.2 and i % 3 == 0 else 0)
-            cr.line_to(cx + 19 * k * math.cos(a), cy + 16 * k * math.sin(a))
-        cr.close_path()
-
-    blob(head)
-    cr.set_source_rgba(*shade, 0.7)  # brow ridge
-    cr.rectangle(x + 23, y + 5, 26, 3)
-    cr.fill()
-    for ex in (x + 30, x + 42):  # round glasses with eyes behind them
-        cr.arc(ex, y + 11, 4.6, 0, 2 * math.pi)
-        cr.set_source_rgba(0.85, 0.95, 1, 0.55)
-        cr.fill_preserve()
-        cr.set_source_rgba(*rgba(C["ink"]))
-        cr.set_line_width(1.4)
-        cr.stroke()
-        cr.arc(ex + 0.8, y + 11.5, 1.5, 0, 2 * math.pi)
-        cr.fill()
-    cr.move_to(x + 34.6, y + 11)
-    cr.line_to(x + 37.4, y + 11)
-    cr.stroke()
-    cr.arc(x + 36, y + 17, 6, math.radians(20), math.radians(160))  # grin with a fang
-    cr.stroke()
-    cr.move_to(x + 33, y + 22)
-    cr.line_to(x + 34.2, y + 25)
-    cr.line_to(x + 35.4, y + 22.4)
-    cr.set_source_rgba(1, 1, 1, 0.9)
-    cr.fill()
-    for hx in (x + 2, x + 56):  # big hands, fingers curled over the edge
-        def hand(hx=hx):
-            cr.new_path()
-            cr.move_to(hx, y)
-            for f in range(3):
-                fx = hx + f * 5.2
-                cr.line_to(fx, y + 9 + (2 if f == 1 else 0))
-                cr.curve_to(fx, y + 13 + (2 if f == 1 else 0), fx + 5, y + 13 + (2 if f == 1 else 0), fx + 5, y + 9)
-            cr.line_to(hx + 15.6, y)
-            cr.close_path()
-        blob(hand)
-        cr.set_source_rgba(1, 1, 1, 0.85)  # claws
-        for f in range(3):
-            cr.arc(hx + 2.5 + f * 5.2, y + 13.5 + (2 if f == 1 else 0), 1, 0, 2 * math.pi)
-            cr.fill()
-
-
-def telepath(cr, x, y, alpha):
-    """X-Men easter egg: a bald telepath in a wheelchair, thought waves rippling out (about 60 × 42 px)."""
-    ink = (*hex_rgb(C["text"]), alpha)
-    cr.set_source_rgba(*ink)
-    cr.set_line_cap(1)
-    cr.set_line_width(2.2)
-    cr.arc(x + 16, y + 30, 10, 0, 2 * math.pi)  # big wheel
-    cr.stroke()
-    cr.arc(x + 16, y + 30, 1.8, 0, 2 * math.pi)
-    cr.fill()
-    cr.arc(x + 37, y + 37, 3, 0, 2 * math.pi)  # front caster
-    cr.stroke()
-    for a, b in (((6, 10), (8, 24)), ((8, 24), (32, 24)), ((32, 24), (37, 33)), ((6, 10), (2, 10))):  # frame
-        cr.move_to(x + a[0], y + a[1])
-        cr.line_to(x + b[0], y + b[1])
-    cr.stroke()
-    cr.set_line_width(5)  # seated body
-    cr.move_to(x + 13, y + 22)
-    cr.line_to(x + 14, y + 10)
-    cr.move_to(x + 13, y + 21)
-    cr.line_to(x + 28, y + 20)
-    cr.line_to(x + 31, y + 31)
-    cr.stroke()
-    cr.set_line_width(2.6)  # arm resting, fingers at the temple
-    cr.move_to(x + 15, y + 11)
-    cr.line_to(x + 22, y + 15)
-    cr.line_to(x + 19, y + 6)
-    cr.stroke()
-    cr.arc(x + 15.5, y + 3.5, 4.8, 0, 2 * math.pi)  # bald head
-    cr.fill()
-    for i, rad in enumerate((10, 16, 22)):  # thought waves
-        cr.set_source_rgba(*ink[:3], alpha * (0.9 - i * 0.25))
-        cr.set_line_width(1.4)
-        cr.arc(x + 15.5, y + 3.5, rad, math.radians(-55), math.radians(35))
-        cr.stroke()
-    cr.set_line_cap(0)
-
-
-def magnet(cr, cx, cy):
-    """X-Men easter egg: a small horseshoe magnet with field lines (about 30 × 22 px)."""
-    cr.set_line_width(1)
-    cr.set_dash([2, 2])
-    cr.set_source_rgba(0.75, 0.85, 1, 0.45)
-    for rad in (10, 14):
-        cr.arc(cx, cy + 2, rad, math.radians(200), math.radians(340))
-        cr.stroke()
-    cr.set_dash([])
-    cr.new_path()
-    cr.arc(cx, cy, 5, math.pi, 2 * math.pi)  # the bend, opening down
-    cr.line_to(cx + 5, cy + 7)
-    cr.set_line_width(5)
-    cr.set_source_rgba(*rgba(C["ink"]))
-    cr.stroke_preserve()
-    cr.set_line_width(3.2)
-    cr.set_source_rgba(0.62, 0.2, 0.75, 1)
-    cr.stroke()
-    cr.move_to(cx - 5, cy)
-    cr.line_to(cx - 5, cy + 7)
-    cr.set_line_width(5)
-    cr.set_source_rgba(*rgba(C["ink"]))
-    cr.stroke_preserve()
-    cr.set_line_width(3.2)
-    cr.set_source_rgba(0.62, 0.2, 0.75, 1)
-    cr.stroke()
-    cr.set_source_rgba(0.88, 0.9, 0.95, 1)  # bare metal tips
-    cr.rectangle(cx - 6.6, cy + 5, 3.2, 3)
-    cr.rectangle(cx + 3.4, cy + 5, 3.2, 3)
-    cr.fill()
-
-
-def charged_card(cr, x, y, angle):
-    """X-Men easter egg: a playing card glowing pink with kinetic charge (24 × 34 px card)."""
-    cr.save()
-    cr.translate(x + 12, y + 17)
-    cr.rotate(angle)
-    cr.translate(-12, -17)
-
-    def card():
-        cr.new_path()
-        r = 3
-        cr.arc(r, r, r, math.pi, 1.5 * math.pi)
-        cr.arc(24 - r, r, r, 1.5 * math.pi, 2 * math.pi)
-        cr.arc(24 - r, 34 - r, r, 0, 0.5 * math.pi)
-        cr.arc(r, 34 - r, r, 0.5 * math.pi, math.pi)
-        cr.close_path()
-
-    for width, a in ((12, 0.12), (7, 0.25), (3.5, 0.5)):  # glow
-        card()
-        cr.set_line_width(width)
-        cr.set_source_rgba(1, 0.25, 0.8, a)
-        cr.stroke()
-    card()
-    cr.set_source_rgba(1, 0.97, 0.99, 1)
-    cr.fill_preserve()
-    cr.set_line_width(1.2)
-    cr.set_source_rgba(1, 0.3, 0.85, 1)
-    cr.stroke()
-    cr.set_source_rgba(0.82, 0.05, 0.2, 1)  # a heart in the middle, a small one in the corner
-
-    def heart(hx, hy, s):
-        cr.move_to(hx, hy + s * 0.9)
-        cr.curve_to(hx - s * 1.2, hy, hx - s * 0.6, hy - s * 0.9, hx, hy - s * 0.25)
-        cr.curve_to(hx + s * 0.6, hy - s * 0.9, hx + s * 1.2, hy, hx, hy + s * 0.9)
-        cr.close_path()
-        cr.fill()
-
-    heart(12, 18, 6)
-    heart(5, 6.5, 2.2)
-    cr.set_source_rgba(1, 0.4, 0.9, 0.9)  # sparks
-    cr.set_line_width(1.2)
-    for sx, sy, dx, dy in ((24, 2, 6, -5), (-1, 30, -6, 4), (25, 26, 7, 2)):
-        cr.move_to(sx, sy)
-        cr.line_to(sx + dx * 0.5, sy + dy * 0.2)
-        cr.line_to(sx + dx * 0.4, sy + dy * 0.7)
-        cr.line_to(sx + dx, sy + dy)
-        cr.stroke()
-    cr.restore()
-
-
-def stretchy_arm(cr, x0, y, x1):
-    """Fantastic Four easter egg: an arm stretched like rubber along the header, ending in an open gloved hand."""
-    def path():
-        cr.new_path()
-        n = int((x1 - x0) / 4)
-        for i in range(n + 1):
-            xx = x0 + (x1 - x0) * i / n
-            cr.line_to(xx, y + 1.6 * math.sin(i * 0.35) * (1 - i / n * 0.5))
-    cr.set_line_cap(1)
-    path()
-    cr.set_line_width(10)
-    cr.set_source_rgba(*rgba(C["ink"]))
-    cr.stroke()
-    path()
-    cr.set_line_width(7)
-    cr.set_source_rgba(0.22, 0.48, 0.98, 1)
-    cr.stroke()
-    path()  # stretched-rubber bands
-    cr.set_line_width(7)
-    cr.set_dash([2, 9])
-    cr.set_source_rgba(0.12, 0.3, 0.75, 1)
-    cr.stroke()
-    cr.set_dash([])
-    cr.save()
-    cr.translate(0, -2)
-    path()
-    cr.set_line_width(1.2)
-    cr.set_source_rgba(1, 1, 1, 0.5)
-    cr.stroke()
-    cr.restore()
-    hx = x1 + 2  # the hand: a palm and four fingers reaching right, thumb up
-    cr.new_path()
-    cr.rectangle(hx - 4, y - 5.5, 6, 11)  # black cuff
-    cr.set_source_rgba(*rgba(C["ink"]))
-    cr.fill()
-    shapes = [((hx + 2, y - 5), (hx + 10, y + 5))] + [((hx + 10, y - 5 + k * 2.6), (hx + 17 - abs(k - 1.5), y - 3.2 + k * 2.6))
-                                                      for k in range(4)]
-    for (ax, ay), (bx, by) in shapes:
-        cr.rectangle(ax, ay, bx - ax, by - ay)
-    cr.move_to(hx + 6, y - 5)
-    cr.line_to(hx + 9, y - 9)
-    cr.line_to(hx + 11.5, y - 8)
-    cr.line_to(hx + 9.5, y - 4)
-    cr.close_path()
-    cr.set_source_rgba(0.12, 0.25, 0.65, 1)
-    cr.fill_preserve()
-    cr.set_line_width(1)
-    cr.set_source_rgba(*rgba(C["ink"]))
-    cr.stroke()
-    for (ax, ay), (bx, by) in shapes:
-        cr.rectangle(ax, ay, bx - ax, by - ay)
-    cr.stroke()
-    cr.set_line_cap(0)
-
-
-def force_field(cr, cx, cy, r):
-    """Fantastic Four easter egg: a barely-there force-field bubble with a glint."""
-    if cairo:
-        grad = cairo.RadialGradient(cx, cy, r * 0.3, cx, cy, r)
-        grad.add_color_stop_rgba(0, 0.7, 0.9, 1, 0)
-        grad.add_color_stop_rgba(1, 0.7, 0.9, 1, 0.2)
-        cr.set_source(grad)
-        cr.arc(cx, cy, r, 0, 2 * math.pi)
-        cr.fill()
-    cr.set_dash([5, 3])
-    cr.set_line_width(1.3)
-    cr.set_source_rgba(0.8, 0.95, 1, 0.55)
-    cr.arc(cx, cy, r, 0, 2 * math.pi)
-    cr.stroke()
-    cr.set_dash([])
-    cr.set_line_width(2)
-    cr.set_source_rgba(1, 1, 1, 0.6)
-    cr.arc(cx, cy, r - 4, math.radians(200), math.radians(250))
-    cr.stroke()
-
-
-def flames(cr, x, y, w, h):
-    """Fantastic Four easter egg: wavy flame tongues with a hot yellow core, licking up from the bottom of a tile."""
-    n = max(4, int(w / 22))
-
-    def tongue(fx, fw, fh, lean):
-        cr.new_path()
-        cr.move_to(fx - fw, y + h)
-        cr.curve_to(fx - fw * 1.1, y + h - fh * 0.45, fx - fw * 0.1 + lean, y + h - fh * 0.5, fx + lean * 2, y + h - fh)
-        cr.curve_to(fx + fw * 0.2 + lean, y + h - fh * 0.6, fx + fw * 1.2, y + h - fh * 0.35, fx + fw, y + h)
-        cr.close_path()
-
-    for i in range(n):
-        fx = x + w * (i + 0.5) / n
-        fh = h * (0.6 + 0.4 * abs(math.sin(i * 1.7 + 0.4)))
-        fw = w / n * 0.55
-        lean = 3 * math.sin(i * 2.3)
-        tongue(fx, fw, fh, lean)
-        cr.set_source_rgba(1, 0.38, 0.04, 0.7)
-        cr.fill()
-        tongue(fx, fw * 0.5, fh * 0.6, lean * 0.5)
-        cr.set_source_rgba(1, 0.85, 0.25, 0.75)
-        cr.fill()
-
-
-def rock_plates(cr, x, y, w, h):
-    """Fantastic Four easter egg: a patch of orange rock plates with dark cracks, fading into the corner."""
-    cols, rows = 5, 4
-    cw, ch = w / cols, h / rows
-
-    def pt(i, j):  # fixed jitter so the rocks don't move
-        jx = math.sin(i * 12.9898 + j * 78.233) * 43758.5453 % 1 - 0.5
-        jy = math.sin(i * 39.346 + j * 11.135) * 23421.631 % 1 - 0.5
-        return x + i * cw + jx * cw * 0.5, y + j * ch + jy * ch * 0.5
-
-    for j in range(rows):
-        for i in range(cols):
-            fade = (i + j) / (cols + rows - 2)  # stronger towards the bottom-right corner
-            if fade < 0.25:
-                continue
-            cr.new_path()
-            for a, b in ((i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)):
-                cr.line_to(*pt(a, b))
-            cr.close_path()
-            cr.set_source_rgba(0.88, 0.48, 0.17, 0.75 * fade)
-            cr.fill_preserve()
-            cr.set_line_width(1.6)
-            cr.set_source_rgba(0.3, 0.13, 0.03, 0.85 * fade)
-            cr.stroke()
-            px, py = pt(i, j)
-            cr.set_source_rgba(1, 0.8, 0.55, 0.35 * fade)  # lit edge
-            cr.move_to(px + 2, py + 2)
-            cr.line_to(px + cw * 0.5, py + 2.5)
-            cr.set_line_width(1)
-            cr.stroke()
-
-
 class RingGauge(Gtk.DrawingArea if Gtk else object):
     """Segmented 270° ring with peak hold, threshold ticks and a 60 s graph in the opening."""
 
@@ -2500,10 +2192,6 @@ class RingGauge(Gtk.DrawingArea if Gtk else object):
                 tick(limit, r + 7, r + 12, rgba(STATUS_COLOR[lvl], 0.9), 2)
         if m.peak is not None:
             tick(m.peak, r - 7, r + 7, RGBA["peak"], 2)
-        if "visor" in THEME["eggs"] and m.key == "gpu":  # hidden: the "optic beam" gauge wears a visor
-            ruby_visor(cr, cx, cy - r * 0.64)
-        if "field" in THEME["eggs"] and m.key == "ram":  # hidden: a force-field bubble around the value
-            force_field(cr, cx, cy - 6, r * 0.62)
         draw_text(cr, self, cx, cy - 22, m.text, font(MONO_FONT, 27, Pango.Weight.BOLD), rgba(level_color(m.level)), align="center")
         color = STATUS_COLOR[zone(m, m.value or 0)]
         sparkline(cr, cx - r * 0.62, cy + r * 0.32, r * 1.24, r * 0.42, m.history, m.scale, color)
@@ -2560,10 +2248,6 @@ class MetricTile(Gtk.DrawingArea if Gtk else object):
         m = self.metric
         if not m:
             return
-        if "flames" in THEME["eggs"] and m.key == "cpu_temp":  # hidden: flames licking up the heat tile
-            flames(cr, 4, H - 30, W - 14, 24)
-        if "magnet" in THEME["eggs"] and m.key == "usb":  # hidden: a magnet and its field lines
-            magnet(cr, W - 42, 8)
         pad = 11
         lw, _ = draw_text(cr, self, pad, 5, spaced(m.label, C["accent"], 1.2), font(TITLE_FONT, 11, Pango.Weight.HEAVY),
                           (1, 1, 1, 1), markup=True)
@@ -2615,10 +2299,6 @@ class TopApps(Gtk.DrawingArea if Gtk else object):
     def on_draw(self, widget, cr):
         W, H = self.get_allocated_width(), self.get_allocated_height()
         panel(cr, W, H)
-        if "card" in THEME["eggs"]:  # hidden: a playing card charged with kinetic energy
-            charged_card(cr, W - 44, H - 52, -0.3)
-        if "rocks" in THEME["eggs"]:  # hidden: a corner of orange rock plates
-            rock_plates(cr, W - 96, H - 64, 88, 56)
         y, pad = 8, 12
         name_w, val_w = W * 0.36, 74
         for (key, title, sub), (_, _, color) in zip(self.GROUPS, SERIES):
@@ -3041,11 +2721,13 @@ class HeaderBanner(Gtk.DrawingArea if Gtk else object):
         bw = 262
         if THEME["style"] == "comic":
             self.draw_comic_block(cr, W, H, bw)
+        elif THEME["style"] == "retro":
+            self.draw_retro_block(cr, W, H, bw)
         else:
             self.draw_hud_block(cr, W, H, bw)
         color = STATUS_COLOR[self.level] if self.level in ("warn", "bad") else STATUS_COLOR["ok"]
         alpha = 0.6 + 0.4 * abs(math.sin(time.time() * 3)) if self.level == "bad" else 1.0
-        x0, right = bw + 6, 260 if "beast" in THEME["eggs"] else 190
+        x0, right = bw + 6, 236 if THEME["style"] == "retro" else 190
         draw_text(cr, self, x0, 5, f"{GLYPH[self.level if self.level != 'info' else 'ok']}  {self.headline.upper()}",
                   font(TITLE_FONT, 19, Pango.Weight.HEAVY), rgba(color, alpha), width=W - x0 - right)
         draw_text(cr, self, x0, 32, self.sub, font(BODY_FONT, 12), rgba(C["text"], 0.85), width=W - x0 - right)
@@ -3058,13 +2740,40 @@ class HeaderBanner(Gtk.DrawingArea if Gtk else object):
     def title(self, cr, x, y, spacing):
         """"LAG MONITOR" in the title block, with the theme's offset shadow if it has one."""
         desc = font(TITLE_FONT, 25, Pango.Weight.HEAVY)
+        plain = f'<span letter_spacing="{int(spacing * 1024)}">LAG\u00a0MONITOR</span>'
         if RGBA["title_shadow"]:
-            draw_text(cr, self, x + 3, y + 3, f'<span letter_spacing="{int(spacing * 1024)}">LAG MONITOR</span>', desc,
-                      RGBA["title_shadow"], markup=True)
-            draw_text(cr, self, x, y, f'<span letter_spacing="{int(spacing * 1024)}">LAG MONITOR</span>', desc,
-                      RGBA["title"], markup=True)
+            draw_text(cr, self, x + 3, y + 3, plain, desc, RGBA["title_shadow"], markup=True)
+            draw_text(cr, self, x, y, plain, desc, RGBA["title"], markup=True)
+        elif THEME["style"] != "hud":
+            draw_text(cr, self, x, y, plain, desc, RGBA["title"], markup=True)
         else:
             draw_text(cr, self, x, y, spaced("LAG MONITOR", "#ffffff", spacing), desc, RGBA["title"], markup=True)
+
+    def draw_retro_block(self, cr, W, H, bw):
+        """Rounded teal strip, a cream pill with the title, Space Age stripes and a Googie starburst."""
+        rounded(cr, 0, 0, W, H, 16)
+        cr.set_source_rgba(*rgba(C["panel"], PANEL_OPACITY[0]))
+        cr.fill_preserve()
+        cr.set_line_width(1.5)
+        cr.set_source_rgba(*rgba(C["accent"], 0.45))
+        cr.stroke()
+        for i, key in enumerate(("trail", "trail2")):  # two stripes running out of the title pill
+            cr.set_source_rgba(*rgba(C[key]))
+            rounded(cr, bw - 30, 1.5 + i * 3.4, W - bw + 30 - 18, 2.2, 1.1)
+            cr.fill()
+        cr.new_path()  # the cream pill: square left, round right end
+        cr.move_to(0, 16)
+        cr.arc(16, 16, 16, math.pi, 1.5 * math.pi)
+        cr.line_to(bw - H / 2, 0)
+        cr.arc(bw - H / 2, H / 2, H / 2, -math.pi / 2, math.pi / 2)
+        cr.line_to(16, H)
+        cr.arc(16, H - 16, 16, math.pi / 2, math.pi)
+        cr.close_path()
+        cr.set_source_rgba(*rgba(C["block"]))
+        cr.fill()
+        self.title(cr, 18, 6, 1.5)
+        draw_text(cr, self, 20, 40, THEME["tagline"], font(TITLE_FONT, 11, Pango.Weight.BOLD), RGBA["tagline"])
+        starburst(cr, W - 212, 24, 16, rgba(C["trail2"], 0.9))
 
     def draw_hud_block(self, cr, W, H, bw):
         cr.set_source_rgba(*rgba(C["panel"], 0.96 * PANEL_OPACITY[0]))
@@ -3108,8 +2817,6 @@ class HeaderBanner(Gtk.DrawingArea if Gtk else object):
             cr.close_path()
         cr.fill()
         halftone(cr, W - 360, 0, 360, H, RGBA["scan"], step=6)
-        if "claws" in THEME["eggs"]:  # hidden: three claw slashes torn through the strip
-            claw_marks(cr, W - 112, -4, H + 8)
         cr.restore()
         cr.set_source_rgba(*rgba(C["ink"]))  # ink outline of the strip
         cr.set_line_width(3)
@@ -3143,18 +2850,9 @@ class HeaderBanner(Gtk.DrawingArea if Gtk else object):
         cr.stroke()
         self.title(cr, 14, 2, 1.5)
         draw_text(cr, self, 16, 40, THEME["tagline"], font(TITLE_FONT, 12), RGBA["tagline"])
-        if "stretch" in THEME["eggs"]:  # hidden: an elastic arm stretched all along the strip
-            stretchy_arm(cr, bw - 16, H - 6, W - 240)
-        else:
-            cr.set_source_rgba(*rgba(C["trail"]))  # underline
-            cr.rectangle(bw - 20, H - 5.5, W - bw + 20 - 3, 2.5)
-            cr.fill()
-        if "beast" in THEME["eggs"]:  # hidden: a blue furry friend hanging on to the top edge
-            cr.save()
-            cr.translate(W - 236, 0)
-            cr.scale(1.3, 1.3)
-            beast_peek(cr, 0, 0)
-            cr.restore()
+        cr.set_source_rgba(*rgba(C["trail"]))  # underline
+        cr.rectangle(bw - 20, H - 5.5, W - bw + 20 - 3, 2.5)
+        cr.fill()
 
 
 class Timeline(Gtk.DrawingArea if Gtk else object):
@@ -3224,10 +2922,6 @@ class Timeline(Gtk.DrawingArea if Gtk else object):
         def Y(v):
             return pad_t + ph - min(v, ymax) / ymax * ph
 
-        if "bike" in THEME["eggs"]:  # hidden: a capsule bike racing through the chart
-            capsule_bike(cr, pad_l + pw * 0.78, pad_t + 6, C["trail"], 0.3)
-        if "telepath" in THEME["eggs"]:  # hidden: a telepath in a wheelchair, reaching out
-            telepath(cr, pad_l + 14, pad_t + 2, 0.5)
         cr.set_line_width(1)
         for frac in (0, 0.5, 1):
             yy = round(Y(ymax * frac)) + 0.5
