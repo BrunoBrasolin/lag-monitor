@@ -1630,11 +1630,20 @@ except ImportError:
 # cards and the title block, and the GTK CSS colours. Original art only: no logos or names from films or comics.
 THEMES = {
     "neo-red": {
-        "label": "Neo red (cyberpunk HUD)",
-        "short": "NEO RED",
+        "label": "Neo-Tokyo 2019 (Akira)",
+        "short": "NEO-TOKYO",
         "style": "hud",  # cut-corner cards with scanlines and a bright corner bracket
         "jp": True,  # small Japanese sub-labels next to the headings
-        "tagline": "ラグ監視 // SYSTEM WATCH",
+        "tagline": "ラグ監視 // NEO-TOKYO 2019",
+        "subs": {"cores": "カプセル隊", "tray": "ネオ東京"},  # sub-labels by widget key (else the Japanese one)
+        "words": {
+            "ok_headline": "Neo-Tokyo is calm — system nominal",
+            "warn_prefix": "Lagging",
+            "bad_prefix": "Psychic surge",
+            "clear_sub": "Nothing is slowing the PC down right now. Neo-Tokyo sleeps.",
+            "since": "PROJECT No.28 · SINCE {}",
+            "footer": "CAPSULE LINK OK · MONITOR LOAD {:.1f}% CPU",
+        },
         "colors": {
             "bg": "#0b0608",  # window
             "panel": "#140a0e",  # cards
@@ -1675,11 +1684,27 @@ THEMES = {
         },
     },
     "comic": {
-        "label": "Comic yellow & blue",
-        "short": "COMIC",
+        "label": "Mutant Academy (X-Men)",
+        "short": "MUTANT",
         "style": "comic",  # square panels with black ink outlines, hard drop shadows and halftone dots
         "jp": False,
-        "tagline": "SYSTEM WATCH // ON PATROL",
+        "tagline": "CEREBRO WATCH // MUTANT ACADEMY",
+        "subs": {
+            "cpu": "POWER LEVEL", "gpu": "OPTIC BEAM", "ram": "MEMORY BANK", "swap": "BACKUP VAULT",
+            "cpu_wait": "HOLDING CELL", "mem_wait": "RECALL", "io_full": "DISK DRAG", "swpin": "VAULT RAID",
+            "cpu_temp": "HEAT INDEX", "gpu_temp": "HEAT INDEX", "freeze": "KRAKOOM!", "monitor": "CEREBRO SCAN",
+            "usb": "CEREBRO SCAN", "cores": "TEAM ROSTER", "tray": "CEREBRO", "timeline": "DANGER ROOM REPLAY · ",
+            "problems": "SENTINEL WATCH", "top": "MOST WANTED", "log": "MISSION LOG",
+        },
+        "words": {
+            "ok_headline": "All quiet at the academy — system nominal",
+            "warn_prefix": "Lagging",
+            "bad_prefix": "Sentinel alert",
+            "clear_sub": "Nothing is slowing the PC down right now. Cerebro finds no threats.",
+            "since": "ON PATROL SINCE {}",
+            "footer": "CEREBRO ONLINE · MONITOR LOAD {:.1f}% CPU",
+            "sfx": "KRAKOOM!",  # comic sound effect over the latest freeze on the timeline
+        },
         "colors": {
             "bg": "#070d26",
             "panel": "#142a70",
@@ -1717,9 +1742,11 @@ THEMES = {
             "sel_fg": "#03050d",
             "extra": """
 window.lm-window .lm-card { border: 2px solid #03050d; border-left-width: 6px; }
-window.lm-window scrolledwindow { border: 2px solid #03050d; }
+window.lm-window scrolledwindow { border: 1px solid #03050d; box-shadow: 0 0 0 1px #03050d; }
 window.lm-window treeview.view header button { border-color: #03050d; }
-window.lm-window button.lm-btn { background-color: #142a70; border: 2px solid #03050d; box-shadow: 3px 3px 0 #03050d; }
+window.lm-window button.lm-btn {
+  background-color: #142a70; border: 2px solid #03050d; box-shadow: 3px 3px 0 #03050d; padding: 2px 14px;
+}
 window.lm-window button.lm-btn:hover { background-color: #1d3790; }
 window.lm-window button.lm-btn-hot { background-color: #ffd21f; border-color: #03050d; }
 window.lm-window button.lm-btn-hot label { color: #03050d; }
@@ -1764,8 +1791,11 @@ def apply_theme(key):
     return key
 
 
-def jp(text):
-    """The theme's small Japanese sub-label, or nothing."""
+def jp(text, key=None):
+    """The small sub-label next to a heading: the theme's own for this key, else the Japanese one if the theme has them."""
+    subs = THEME.get("subs", {})
+    if key in subs:
+        return subs[key]
     return text if THEME.get("jp") else ""
 
 
@@ -1993,7 +2023,7 @@ class RingGauge(Gtk.DrawingArea if Gtk else object):
         if not m:
             return
         draw_text(cr, self, 12, 7, spaced(m.label, C["accent"]), font(TITLE_FONT, 12, Pango.Weight.HEAVY), (1, 1, 1, 1), markup=True)
-        draw_text(cr, self, W - 10, 9, jp(m.jp), font(TITLE_FONT, 9), rgba(C["dim"]), align="right")
+        draw_text(cr, self, W - 10, 9, jp(m.jp, m.key), font(TITLE_FONT, 9), rgba(C["dim"]), align="right")
         r = min(W - 34, H - 56) / 2
         cx, cy = W / 2, 24 + r + 6
         n, start, sweep, gap = self.SEGMENTS, 135.0, 270.0, 1.6
@@ -2032,6 +2062,13 @@ class RingGauge(Gtk.DrawingArea if Gtk else object):
         draw_text(cr, self, cx, cy - 22, m.text, font(MONO_FONT, 27, Pango.Weight.BOLD), rgba(level_color(m.level)), align="center")
         color = STATUS_COLOR[zone(m, m.value or 0)]
         sparkline(cr, cx - r * 0.62, cy + r * 0.32, r * 1.24, r * 0.42, m.history, m.scale, color)
+        if THEME["style"] == "hud" and cairo:  # tail-light trail of a speeding bike along the bottom
+            grad = cairo.LinearGradient(14, 0, W - 16, 0)
+            grad.add_color_stop_rgba(0, *rgba(C["trail"], 0))
+            grad.add_color_stop_rgba(1, *rgba(C["trail"], 0.75))
+            cr.set_source(grad)
+            cr.rectangle(14, H - 5, W - 30, 1.5)
+            cr.fill()
         draw_text(cr, self, cx, H - 21, m.sub, font(BODY_FONT, 11), rgba(C["muted"]), align="center", width=W - 16)
 
 
@@ -2081,7 +2118,7 @@ class MetricTile(Gtk.DrawingArea if Gtk else object):
         pad = 11
         lw, _ = draw_text(cr, self, pad, 5, spaced(m.label, C["accent"], 1.2), font(TITLE_FONT, 11, Pango.Weight.HEAVY),
                           (1, 1, 1, 1), markup=True)
-        draw_text(cr, self, pad + lw + 8, 6, jp(m.jp), font(TITLE_FONT, 9), rgba(C["dim"]))
+        draw_text(cr, self, pad + lw + 8, 6, jp(m.jp, m.key), font(TITLE_FONT, 9), rgba(C["dim"]))
         if m.level in ("warn", "bad"):
             draw_text(cr, self, W - pad, 3, GLYPH[m.level], font(BODY_FONT, 13, Pango.Weight.BOLD),
                       rgba(STATUS_COLOR[m.level]), align="right")
@@ -2204,7 +2241,7 @@ class CoreBars(Gtk.DrawingArea if Gtk else object):
         pad = 12
         lw, _ = draw_text(cr, self, pad, 6, spaced("CORES", C["accent"], 1.2), font(TITLE_FONT, 11, Pango.Weight.HEAVY),
                           (1, 1, 1, 1), markup=True)
-        jw, _ = draw_text(cr, self, pad + lw + 8, 7, jp("コア"), font(TITLE_FONT, 9), rgba(C["dim"]))
+        jw, _ = draw_text(cr, self, pad + lw + 8, 7, jp("コア", "cores"), font(TITLE_FONT, 9), rgba(C["dim"]))
         draw_text(cr, self, W - pad, 7, (GLYPH["warn"] + " " if m.level == "warn" else "") + m.sub,
                   font(BODY_FONT, 10.5), rgba(STATUS_COLOR["warn"] if m.level == "warn" else C["muted"]),
                   align="right", width=W - 2 * pad - lw - jw - 20)
@@ -2324,7 +2361,7 @@ class TrayPeek(Gtk.DrawingArea if Gtk else object):
         pad = 12
         tw, _ = draw_text(cr, self, pad, 6, spaced("LAG MONITOR", C["accent"], 1.5), font(TITLE_FONT, 11, Pango.Weight.HEAVY),
                           (1, 1, 1, 1), markup=True)
-        draw_text(cr, self, pad + tw + 8, 7, jp("ラグ監視"), font(TITLE_FONT, 9), rgba(C["dim"]))
+        draw_text(cr, self, pad + tw + 8, 7, jp("ラグ監視", "tray"), font(TITLE_FONT, 9), rgba(C["dim"]))
         draw_text(cr, self, W - pad, 7, datetime.now().strftime("%H:%M:%S"), font(MONO_FONT, 10), rgba(C["dim"]),
                   align="right")
         bad = self.level in ("warn", "bad")
@@ -2535,7 +2572,7 @@ class HeaderBanner(Gtk.DrawingArea if Gtk else object):
         draw_text(cr, self, x0, 48, self.freeze, font(BODY_FONT, 11), rgba(C["muted"]), width=W - x0 - right)
         draw_text(cr, self, W - 14, 6, datetime.now().strftime("%H:%M:%S"), font(MONO_FONT, 24, Pango.Weight.BOLD),
                   rgba(C["text"]), align="right")
-        draw_text(cr, self, W - 14, 40, f"WATCHING SINCE {fmt_clock(self.started)}", font(MONO_FONT, 10), rgba(C["dim"]),
+        draw_text(cr, self, W - 14, 40, THEME["words"]["since"].format(fmt_clock(self.started)), font(MONO_FONT, 10), rgba(C["dim"]),
                   align="right")
 
     def title(self, cr, x, y, spacing):
@@ -2668,7 +2705,7 @@ class Timeline(Gtk.DrawingArea if Gtk else object):
         marks.sort()
         tw, _ = draw_text(cr, self, 12, 7, spaced("TIMELINE", C["accent"], 1.2), font(TITLE_FONT, 11, Pango.Weight.HEAVY),
                           (1, 1, 1, 1), markup=True)
-        draw_text(cr, self, 12 + tw + 8, 8, jp("タイムライン · ") + "% of the time programs had to wait", font(BODY_FONT, 10),
+        draw_text(cr, self, 12 + tw + 8, 8, jp("タイムライン · ", "timeline") + "% of the time programs had to wait", font(BODY_FONT, 10),
                   rgba(C["dim"]))
         x = W - 12
         for letter, name in reversed(list(marker_names.items())):
@@ -2723,6 +2760,9 @@ class Timeline(Gtk.DrawingArea if Gtk else object):
                           red if letter == "F" else rgba(C["text"], 0.75), "center")
                 last_letter[letter] = xx
         cr.set_dash([])
+        freezes = [ts for ts, letter in marks if letter == "F"]
+        if freezes and THEME["words"].get("sfx"):
+            self.sfx_burst(cr, min(max(X(freezes[-1]), pad_l + 60), pad_l + pw - 60), pad_t + 24, THEME["words"]["sfx"])
 
         cr.set_line_join(1)
         for key, _, color in SERIES:
@@ -2779,6 +2819,24 @@ class Timeline(Gtk.DrawingArea if Gtk else object):
         cr.set_source_rgba(*rgba(C["text"]))
         cr.move_to(bx + 7, by + 5)
         PangoCairo.show_layout(cr, layout)
+
+    def sfx_burst(self, cr, cx, cy, text):
+        """A comic sound-effect starburst with lettering in it."""
+        cr.new_path()
+        n = 14
+        for i in range(2 * n):
+            a = math.pi * i / n
+            k = 1.0 if i % 2 == 0 else 0.62
+            cr.line_to(cx + 58 * k * math.cos(a), cy + 21 * k * math.sin(a))
+        cr.close_path()
+        cr.set_source_rgba(*rgba(C["accent"], 0.92))
+        cr.fill_preserve()
+        cr.set_line_width(2)
+        cr.set_source_rgba(*rgba(C["ink"]))
+        cr.stroke()
+        desc = font(TITLE_FONT, 14)
+        draw_text(cr, self, cx + 1.5, cy - 8, text, desc, rgba(C["ink"]), align="center")
+        draw_text(cr, self, cx, cy - 9.5, text, desc, rgba(STATUS_COLOR["bad"]), align="center")
 
 
 CSS_TEMPLATE = """
@@ -2850,17 +2908,20 @@ def theme_css():
     return string.Template(CSS_TEMPLATE).substitute(v)
 
 
-def section(title, sub):
+def section(title, sub, key=None):
     """A heading label above a group of widgets; call again with the label to restyle it after a theme change."""
     label = title if isinstance(title, Gtk.Label) else Gtk.Label(xalign=0)
     if label is not title:
-        label.lm_text = (title, sub)
-    title, sub = label.lm_text
+        label.lm_text = (title, sub, key)
+    title, sub, key = label.lm_text
+    sub = jp(sub, key)
     style = ' style="italic"' if THEME["fonts"]["title_italic"] else ""
+    # English sub-labels in the heading font, so the line is no taller than the heading itself
+    sub_font = "" if THEME.get("jp") else f' font_family="{TITLE_FONT}"{style}'
     weight = THEME["fonts"]["title_weight"] or "heavy"
     label.set_markup(f'<span font_family="{TITLE_FONT}" weight="{weight}" size="10500"{style}>'
                      f'{spaced(title, C["accent"], 1.5)}</span>'
-                     + (f'  <span foreground="{C["dim"]}" size="9000">{esc(sub)}</span>' if jp(sub) else ""))
+                     + (f'  <span foreground="{C["dim"]}" size="9000"{sub_font}>{esc(sub)}</span>' if sub else ""))
     return label
 
 
@@ -2916,8 +2977,8 @@ class MainWindow(Gtk.ApplicationWindow if Gtk else object):
         right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         right.set_size_request(400, -1)
         body.pack_start(right, True, True, 0)
-        self.sections = [section("PROBLEMS", "問題"), section("TOP APPS", "上位アプリ"),
-                         section(f"LOG · LAST {store.hours} H", "記録")]
+        self.sections = [section("PROBLEMS", "問題", "problems"), section("TOP APPS", "上位アプリ", "top"),
+                         section(f"LOG · LAST {store.hours} H", "記録", "log")]
         right.pack_start(self.sections[0], False, False, 0)
         scroller = Gtk.ScrolledWindow()
         scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
@@ -3063,9 +3124,10 @@ class MainWindow(Gtk.ApplicationWindow if Gtk else object):
             mem_total = s.samples[-1].get("mem_total") if s.samples else 0
         if problems:
             more = f"  ·  +{len(problems) - 1} more problem(s) on the right" if len(problems) > 1 else ""
-            level, headline, sub = problems[0].level, f"Lagging — {problems[0].title}", problems[0].summary + more
+            level, sub = problems[0].level, problems[0].summary + more
+            headline = f"{THEME['words'][level + '_prefix']} — {problems[0].title}"
         else:
-            level, headline = "ok", "System nominal"
+            level, headline = "ok", THEME["words"]["ok_headline"]
             sub = "Nothing is slowing the PC down right now. Leave this open while you play or work."
         if freezes:
             ts, kind, secs, cause = freezes[-1]
@@ -3086,7 +3148,7 @@ class MainWindow(Gtk.ApplicationWindow if Gtk else object):
                 empty.set_markup(f'<span font_family="{TITLE_FONT}" weight="{THEME["fonts"]["title_weight"] or "heavy"}"'
                                  f' size="16000"{' style="italic"' if THEME["fonts"]["title_italic"] else ""}>'
                                  f'{spaced("ALL CLEAR", STATUS_COLOR["ok"], 3)}</span>\n'
-                                 f'<span foreground="{C["muted"]}">Nothing is slowing the PC down right now.</span>')
+                                 f'<span foreground="{C["muted"]}">{esc(THEME["words"]["clear_sub"])}</span>')
                 self.problems.pack_start(empty, False, False, 4)
             for i in issues:
                 card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
@@ -3114,7 +3176,7 @@ class MainWindow(Gtk.ApplicationWindow if Gtk else object):
             self.footer_label.set_text(text)
         else:
             self.footer_label.set_markup(f'<span font_family="{MONO_FONT}" foreground="{C["dim"]}" size="9000">'
-                                         f"MONITOR LOAD {self_cpu:.1f}% CPU</span>")
+                                         f"{esc(THEME['words']['footer'].format(self_cpu))}</span>")
         self.refresh_history()
         self.timeline.queue_draw()
         return True

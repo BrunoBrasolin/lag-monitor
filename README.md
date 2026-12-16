@@ -49,9 +49,17 @@ GTK too): `lag-monitor --report`. Remove it (and its login entry) with `./instal
 Two looks to pick from with the **THEME** button at the bottom of the window (or *Theme* in the tray menu). The
 switch is instant and is remembered in `~/.config/lag-monitor/settings.json` (`"theme"`):
 
-- **Neo red** (default): a dark red-and-black cyberpunk HUD with heavy poster type, Japanese labels and scanlines.
-- **Comic yellow & blue**: bold yellow on deep blue, comic-book panels with black ink outlines, hard drop shadows,
-  halftone dots and slanted italic lettering. Here "fine" is yellow, warnings orange and problems red.
+- **Neo-Tokyo 2019 (Akira)** (default): a dark red-and-black cyberpunk HUD inspired by the film, with heavy poster
+  type, Japanese labels, scanlines and bike tail-light trails under the gauges. Its wording follows suit: the header
+  reads *NEO-TOKYO 2019* and *PROJECT No.28*, calm is "Neo-Tokyo is calm", a serious problem is a *Psychic surge*,
+  and the cores are the *capsule squad* (カプセル隊).
+- **Mutant Academy (X-Men)**: bold yellow on deep blue like the comics and the 90s cartoon, with comic-book panels
+  in black ink outlines, hard drop shadows, halftone dots and slanted lettering. Every gauge gets a caption: CPU is
+  the *power level*, monitor and USB checks are *Cerebro scans*, the cores are the *team roster*, problems are under
+  *Sentinel watch* (a serious one is a *Sentinel alert*), the timeline is the *Danger Room replay*, and the latest
+  freeze on it gets a *KRAKOOM!* burst. Here "fine" is yellow, warnings orange and problems red.
+
+Original art only: the themes borrow names, wording, colours and mood, not logos, emblems or characters.
 
 Both are laid out like the hardware monitors gamers already know:
 
@@ -70,7 +78,7 @@ Both are laid out like the hardware monitors gamers already know:
 ## Tray icon
 
 While it runs, Lag Monitor sits in the panel tray next to the clock. The icon is a small ring filled to the CPU load,
-coloured by the overall status (in the Neo red theme: cyan fine, amber warning, red problem), and its tooltip has the headline numbers.
+coloured by the overall status (in the Neo-Tokyo theme: cyan fine, amber warning, red problem), and its tooltip has the headline numbers.
 
 - **Left-click** shows or hides the window.
 - **Right-click** opens a live card — status, CPU / GPU / RAM / swap bars, a mini per-core strip and recent
@@ -93,7 +101,7 @@ everything back and still keep 10% (at least 1.5 GB) free, counting what zswap a
 asks first, shows what's left while it runs, and logs the result. Expect a minute or two of stutter while it reads
 swap back from disk, so don't do it mid-game; if RAM runs short meanwhile, the kernel stops it and swap stays on.
 
-Cyan (yellow in the comic theme) means fine, amber/orange is a warning, red is a problem, and every warning also has a ⚠/✖ mark, so the colours are
+Cyan (yellow in the Mutant Academy theme) means fine, amber/orange is a warning, red is a problem, and every warning also has a ⚠/✖ mark, so the colours are
 never the only signal. Monitor and USB history is read back from the system logs, so it also covers time when the
 app was closed. Serious problems also raise a desktop notification (can be turned off in the window).
 
