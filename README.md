@@ -46,7 +46,7 @@ GTK too): `lag-monitor --report`. Remove it (and its login entry) with `./instal
 
 ## The window
 
-Three looks to pick from with the **THEME** button at the bottom of the window (or *Theme* in the tray menu). The
+Four looks to pick from with the **THEME** button at the bottom of the window (or *Theme* in the tray menu). The
 switch is instant and is remembered in `~/.config/lag-monitor/settings.json` (`"theme"`):
 
 - **Neo-Tokyo 2019 (Akira)** (default): a dark red-and-black cyberpunk HUD inspired by the film, with heavy poster
@@ -64,6 +64,13 @@ switch is instant and is remembered in `~/.config/lag-monitor/settings.json` (`"
   Captions like *stretch load*, *force field*, *Negative Zone*, *flame on* and *Galactus watch* (a serious problem is
   a *Galactus alert*), *EARTH-828* in the header, *H.E.R.B.I.E. online* in the footer and a *CLOBBER!* burst on the
   latest freeze.
+
+- **Doctor Doom (Latveria)**: riveted gunmetal plates with brushed-metal streaks, an emerald cloak banner for the
+  title, regal serif lettering (URW Bookman) and gold peak marks. *LATVERIA // CASTLE DOOM*, *Doombots* for the
+  cores, *Time platform* for swap, *Threats to Doom* and *Royal decrees*; a serious problem is *Doom's wrath*.
+
+While nothing is wrong, the header shows a line from the theme's characters, a new one every 30 seconds
+("It's clobberin' time!", "To me, my X-Men!", "Kneel before Doom!", "KANEDAAA!"…).
 
 **Background picture:** under the THEME button (or *Theme* in the tray menu), *Background picture…* puts any picture
 from your computer behind the current theme. Each theme keeps its own; the cards turn slightly see-through so it shows,

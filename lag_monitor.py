@@ -1637,7 +1637,13 @@ THEMES = {
         "jp": True,  # small Japanese sub-labels next to the headings
         "tagline": "ラグ監視 // NEO-TOKYO 2019",
         "subs": {"cores": "カプセル隊", "tray": "ネオ東京"},
-        "eggs": {"trail"},  # extra decoration drawn by this theme  # sub-labels by widget key (else the Japanese one)
+        "eggs": {"trail"},  # extra decoration drawn by this theme
+        "quotes": [  # lines from its characters, shown in the header while all is well
+            ('KANEDAAA!', 'Tetsuo'),
+            ('TETSUOOO!', 'Kaneda'),
+            ('Neo-Tokyo is about to E.X.P.L.O.D.E.', 'poster tagline'),
+            ('Akira is waking up.', 'Neo-Tokyo rumour'),
+        ],
         "words": {
             "ok_headline": "Neo-Tokyo is calm — system nominal",
             "warn_prefix": "Lagging",
@@ -1699,6 +1705,15 @@ THEMES = {
             "problems": "SENTINEL WATCH", "top": "MOST WANTED", "log": "MISSION LOG",
         },
         "eggs": set(),
+        "quotes": [  # lines from its characters, shown in the header while all is well
+            ("I'm the best there is at what I do.", 'Wolverine'),
+            ('To me, my X-Men!', 'Professor X'),
+            ('Oh my stars and garters!', 'Beast'),
+            ('Peace was never an option.', 'Magneto'),
+            ('Magneto was right.', 'every X-Men fan'),
+            ('Gambit never bets on a losing hand, mon ami.', 'Gambit'),
+            ('X-Men, move out!', 'Cyclops'),
+        ],
         "words": {
             "ok_headline": "All quiet at the academy — system nominal",
             "warn_prefix": "Lagging",
@@ -1790,6 +1805,13 @@ THEMES["fantastic"] = {
         "sfx": "CLOBBER!",
     },
     "eggs": set(),
+    "quotes": [  # lines from its characters, shown in the header while all is well
+        ("It's clobberin' time!", 'The Thing'),
+        ("Whatta revoltin' development!", 'The Thing'),
+        ('Flame on!', 'Human Torch'),
+        ('Now you see me…', 'Invisible Woman'),
+        ('Stretch your mind before your arms.', 'Mister Fantastic'),
+    ],
     "colors": {
         "bg": "#0f2026",
         "panel": "#173540",
@@ -1845,6 +1867,86 @@ tooltip.background { border-radius: 8px; border-color: #8cc8ec; }
     },
 }
 
+THEMES["doom"] = {
+    "label": "Doctor Doom (Latveria)",
+    "short": "DOOM",
+    "style": "iron",  # riveted gunmetal plates, an emerald cloak block, regal serif lettering
+    "jp": False,
+    "tagline": "LATVERIA // CASTLE DOOM",
+    "subs": {
+        "cpu": "DOOM'S WILL", "gpu": "MYSTIC ARTS", "ram": "ROYAL ARCHIVES", "swap": "TIME PLATFORM",
+        "cpu_wait": "AUDIENCE QUEUE", "mem_wait": "RECALL", "io_full": "DUNGEON DRAG", "swpin": "TIME RETURNS",
+        "cpu_temp": "FORGE HEAT", "gpu_temp": "FORGE HEAT", "freeze": "KNEEL!", "monitor": "SURVEILLANCE",
+        "usb": "EMBASSY LINK", "cores": "DOOMBOTS", "tray": "LATVERIA", "timeline": "CHRONICLE · ",
+        "problems": "THREATS TO DOOM", "top": "LOYAL SUBJECTS", "log": "ROYAL DECREES",
+    },
+    "words": {
+        "ok_headline": "Latveria is at peace — system nominal",
+        "warn_prefix": "Lagging",
+        "bad_prefix": "Doom's wrath",
+        "clear_sub": "Nothing is slowing the PC down right now. Doom permits it.",
+        "since": "REIGNING SINCE {}",
+        "footer": "DOOMBOT ONLINE · MONITOR LOAD {:.1f}% CPU",
+        "sfx": "KNEEL!",
+    },
+    "quotes": [  # lines from its characters, shown in the header while all is well
+        ("Doom bows to no one!", "Doctor Doom"),
+        ("Kneel before Doom!", "Doctor Doom"),
+        ("Doom has spoken.", "Doctor Doom"),
+        ("RICHARDS!", "Doctor Doom"),
+    ],
+    "eggs": set(),
+    "colors": {
+        "bg": "#0b0f0d",
+        "panel": "#1d2321",  # gunmetal
+        "panel2": "#27302d",
+        "accent": "#3ccf7a",  # emerald, the cloak
+        "block": "#145a32",  # deep cloak green for the title block
+        "text": "#e8ece6",
+        "muted": "#a3aea7",
+        "dim": "#6f7a73",
+        "ink": "#050706",
+        "trail": "#3ccf7a",
+        "metal": "#8e9a94",  # rivets and plate edges
+    },
+    "rgba": {
+        "peak": (1, 0.85, 0.35, 0.95),  # gold peak marks
+        "scan": (1, 1, 1, 0.035),  # brushed-metal streaks
+        "title": (0.85, 0.89, 0.86, 1),
+        "title_shadow": (0.01, 0.02, 0.01, 1),
+        "tagline": (0.78, 0.85, 0.8, 0.9),
+        "block_scan": (0, 0, 0, 0.18),
+    },
+    "status": {"ok": "#b8d8e8", "info": "#9fb8d8", "warn": "#ffb020", "bad": "#ff3b3b"},  # ok is steel, not green
+    "series": ("#7fb2ff", "#f07ab0", "#c9dc72"),
+    "fonts": {
+        "title": "URW Bookman, DejaVu Serif Condensed, Serif",
+        "mono": "Cascadia Mono, Fira Code, Ubuntu Sans Mono, DejaVu Sans Mono, Monospace",
+        "body": "Ubuntu Sans, Noto Sans, DejaVu Sans, Sans",
+        "title_italic": False,
+        "title_weight": None,
+    },
+    "css": {
+        "bg_image": "background-image: linear-gradient(to bottom, rgba(60, 207, 122, 0.06), transparent 40%);",
+        "card": "#1d2321",
+        "tree_bg": "#151a18",
+        "tree_fg": "#e3e8e2",
+        "sel_fg": "#050706",
+        "extra": """
+window.lm-window .lm-card { border: 1px solid #3a4440; border-left-width: 4px; }
+window.lm-window scrolledwindow { border-color: #3a4440; }
+window.lm-window button.lm-btn { background-color: #1d2321; border: 1px solid #8e9a94; }
+window.lm-window button.lm-btn:hover { background-color: #27302d; }
+window.lm-window button.lm-btn-hot { background-color: #145a32; border-color: #3ccf7a; }
+window.lm-window button.lm-btn:active, window.lm-window button.lm-btn:checked { background-color: #3ccf7a; }
+window.lm-window button.lm-btn:active label, window.lm-window button.lm-btn:checked label { color: #050706; }
+messagedialog.lm-window .dialog-action-box button.lm-accent { background-color: #145a32; }
+menu.lm-menu { border-color: #8e9a94; }
+menu.lm-menu menuitem:hover { background-color: rgba(60, 207, 122, 0.35); }
+tooltip.background { border-color: #8e9a94; }
+""",
+    },
+}
 DEFAULT_THEME = "neo-red"
 
 # The live theme. These are filled (in place) by apply_theme() and read at draw time.
@@ -1965,8 +2067,69 @@ def panel(cr, w, h, cut=10, accent=True):
         comic_panel(cr, w, h, accent)
     elif THEME["style"] == "retro":
         retro_panel(cr, w, h, accent)
+    elif THEME["style"] == "iron":
+        iron_panel(cr, w, h, accent)
     else:
         hud_panel(cr, w, h, cut, accent)
+
+
+def rivet(cr, x, y, r=2.2):
+    cr.arc(x + 0.6, y + 0.8, r, 0, 2 * math.pi)  # shadow
+    cr.set_source_rgba(0, 0, 0, 0.6)
+    cr.fill()
+    cr.arc(x, y, r, 0, 2 * math.pi)
+    cr.set_source_rgba(*rgba(C["metal"]))
+    cr.fill()
+    cr.arc(x - r * 0.35, y - r * 0.35, r * 0.4, 0, 2 * math.pi)
+    cr.set_source_rgba(1, 1, 1, 0.6)
+    cr.fill()
+
+
+def iron_plate(cr, w, h, c=6):
+    cr.new_path()
+    cr.move_to(c, 0.5)
+    cr.line_to(w - c, 0.5)
+    cr.line_to(w - 0.5, c)
+    cr.line_to(w - 0.5, h - c)
+    cr.line_to(w - c, h - 0.5)
+    cr.line_to(c, h - 0.5)
+    cr.line_to(0.5, h - c)
+    cr.line_to(0.5, c)
+    cr.close_path()
+
+
+def iron_panel(cr, w, h, accent=True):
+    """A gunmetal plate: chamfered corners, brushed streaks, a bevelled edge, rivets at the bottom corners."""
+    iron_plate(cr, w, h)
+    if cairo:
+        grad = cairo.LinearGradient(0, 0, 0, h)
+        grad.add_color_stop_rgba(0, *rgba(C["panel2"], PANEL_OPACITY[0]))
+        grad.add_color_stop_rgba(1, *rgba(C["panel"], PANEL_OPACITY[0]))
+        cr.set_source(grad)
+    else:
+        cr.set_source_rgba(*rgba(C["panel"], PANEL_OPACITY[0]))
+    cr.fill_preserve()
+    cr.save()
+    cr.clip()
+    cr.set_source_rgba(*RGBA["scan"])
+    for i, y in enumerate(range(2, int(h), 4)):  # brushed metal: uneven hairlines
+        x0 = (i * 37) % 23
+        cr.rectangle(x0, y, w - x0 - (i * 13) % 31, 0.6)
+    cr.fill()
+    cr.restore()
+    iron_plate(cr, w, h)
+    cr.set_line_width(1.2)
+    cr.set_source_rgba(*rgba(C["metal"], 0.45))
+    cr.stroke()
+    cr.set_source_rgba(1, 1, 1, 0.08)  # top bevel highlight
+    cr.rectangle(6, 1.5, w - 12, 1)
+    cr.fill()
+    if accent:
+        cr.set_source_rgba(*rgba(C["accent"], 0.9))  # emerald seal on the top edge
+        cr.rectangle(14, 0, 26, 2.5)
+        cr.fill()
+    for x in (6, w - 6):
+        rivet(cr, x, h - 6)
 
 
 def rounded(cr, x, y, w, h, r):
@@ -2723,6 +2886,8 @@ class HeaderBanner(Gtk.DrawingArea if Gtk else object):
             self.draw_comic_block(cr, W, H, bw)
         elif THEME["style"] == "retro":
             self.draw_retro_block(cr, W, H, bw)
+        elif THEME["style"] == "iron":
+            self.draw_iron_block(cr, W, H, bw)
         else:
             self.draw_hud_block(cr, W, H, bw)
         color = STATUS_COLOR[self.level] if self.level in ("warn", "bad") else STATUS_COLOR["ok"]
@@ -2748,6 +2913,43 @@ class HeaderBanner(Gtk.DrawingArea if Gtk else object):
             draw_text(cr, self, x, y, plain, desc, RGBA["title"], markup=True)
         else:
             draw_text(cr, self, x, y, spaced("LAG MONITOR", "#ffffff", spacing), desc, RGBA["title"], markup=True)
+
+    def draw_iron_block(self, cr, W, H, bw):
+        """A riveted iron strip, with the title on a hanging emerald cloak banner and a green seam."""
+        cr.save()
+        iron_panel(cr, W, H, accent=False)
+        cr.restore()
+        for x in (6, W - 6):
+            rivet(cr, x, 6)
+        cr.new_path()  # the banner: straight top, pointed bottom edge
+        cr.move_to(0, 0)
+        cr.line_to(bw, 0)
+        cr.line_to(bw - 16, H)
+        cr.line_to(0, H)
+        cr.close_path()
+        if cairo:
+            grad = cairo.LinearGradient(0, 0, bw, 0)
+            grad.add_color_stop_rgba(0, *rgba(C["block"]))
+            grad.add_color_stop_rgba(0.7, *rgba(C["block"]))
+            grad.add_color_stop_rgba(1, *rgba(C["accent"], 0.85))
+            cr.set_source(grad)
+        else:
+            cr.set_source_rgba(*rgba(C["block"]))
+        cr.fill_preserve()
+        cr.set_line_width(2)
+        cr.set_source_rgba(*rgba(C["metal"], 0.8))
+        cr.stroke()
+        cr.set_source_rgba(*RGBA["block_scan"])  # cloth folds
+        for x in range(18, bw - 20, 22):
+            cr.rectangle(x, 0, 6, H)
+        cr.fill()
+        for x in (10, bw - 26):
+            rivet(cr, x, 8)
+        self.title(cr, 16, 6, 1.2)
+        draw_text(cr, self, 18, 41, THEME["tagline"], font(TITLE_FONT, 11, Pango.Weight.BOLD), RGBA["tagline"])
+        cr.set_source_rgba(*rgba(C["trail"], 0.9))  # emerald seam
+        cr.rectangle(bw - 14, H - 4, W - bw + 14 - 8, 1.5)
+        cr.fill()
 
     def draw_retro_block(self, cr, W, H, bw):
         """Rounded teal strip, a cream pill with the title, Space Age stripes and a Googie starburst."""
@@ -3367,7 +3569,12 @@ class MainWindow(Gtk.ApplicationWindow if Gtk else object):
             headline = f"{THEME['words'][level + '_prefix']} — {problems[0].title}"
         else:
             level, headline = "ok", THEME["words"]["ok_headline"]
-            sub = "Nothing is slowing the PC down right now. Leave this open while you play or work."
+            quotes = THEME.get("quotes")
+            if quotes:  # a line from the theme's characters, a new one every 30 s
+                line, who = quotes[int(time.time() // 30) % len(quotes)]
+                sub = f"“{line}” — {who}"
+            else:
+                sub = "Nothing is slowing the PC down right now. Leave this open while you play or work."
         if freezes:
             ts, kind, secs, cause = freezes[-1]
             freeze = f"Freezes in the last hour: {len(freezes)} · latest {fmt_clock(ts)}, {secs:.2f} s, likely {cause}"
