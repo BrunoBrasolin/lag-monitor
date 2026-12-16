@@ -30,6 +30,7 @@ import os
 import re
 import shutil
 import signal
+import string
 import subprocess
 import sys
 import threading
@@ -1618,26 +1619,157 @@ def start_watchers(store):
         cls(store).start()
 
 
-# ----------------------------------------------------------------------------- window (neon red cyberpunk theme)
+# ----------------------------------------------------------------------------- window themes
 
 try:
     import cairo
 except ImportError:
     cairo = None
 
-C = {
-    "bg": "#0b0608",  # window
-    "panel": "#140a0e",  # cards
-    "panel2": "#1d0c13",  # tooltips, hovered things
-    "red": "#e8132b",  # frames, headings, the title block
-    "text": "#f2e9e4",
-    "muted": "#a89a96",
-    "dim": "#6b5d5a",
+# Each theme is a full look: colours (window, cards, headings, status, chart lines), fonts, the drawing style of the
+# cards and the title block, and the GTK CSS colours. Original art only: no logos or names from films or comics.
+THEMES = {
+    "neo-red": {
+        "label": "Neo red (cyberpunk HUD)",
+        "short": "NEO RED",
+        "style": "hud",  # cut-corner cards with scanlines and a bright corner bracket
+        "jp": True,  # small Japanese sub-labels next to the headings
+        "tagline": "ラグ監視 // SYSTEM WATCH",
+        "colors": {
+            "bg": "#0b0608",  # window
+            "panel": "#140a0e",  # cards
+            "panel2": "#1d0c13",  # tooltips, hovered things
+            "accent": "#e8132b",  # frames, headings, the title block
+            "text": "#f2e9e4",
+            "muted": "#a89a96",
+            "dim": "#6b5d5a",
+            "ink": "#000000",  # outlines and hard shadows (comic style)
+            "trail": "#e8132b",  # light trail under the header
+        },
+        "rgba": {
+            "peak": (1, 1, 1, 0.85),  # peak-hold marks
+            "scan": (1, 1, 1, 0.018),  # scanlines on the cards
+            "title": (1, 1, 1, 1),  # "LAG MONITOR" on the title block
+            "title_shadow": None,
+            "tagline": (0.1, 0.0, 0.02, 0.85),
+            "block_scan": (0, 0, 0, 0.12),  # scanlines over the title block
+        },
+        "status": {"ok": "#19d3f0", "info": "#5a8cff", "warn": "#ffb020", "bad": "#ff2d4b"},
+        "series": ("#5a8cff", "#f0449a", "#7fb020"),  # CPU, memory, disk lines and top-app bars
+        "fonts": {
+            "title": "Noto Sans CJK JP, DejaVu Sans Condensed, Sans",
+            "mono": "Cascadia Mono, Fira Code, Ubuntu Sans Mono, DejaVu Sans Mono, Monospace",
+            "body": "Ubuntu Sans, Noto Sans, DejaVu Sans, Sans",
+            "title_italic": False,
+            "title_weight": None,  # None: as each heading asks; "normal" for fonts that are already black
+        },
+        "css": {
+            "bg_image": "background-image: repeating-linear-gradient(to bottom, rgba(255,255,255,0.016) 0px, "
+                        "rgba(255,255,255,0.016) 1px,\n                                              transparent 1px, "
+                        "transparent 3px);",
+            "card": "#170a0f",
+            "tree_bg": "#0f080b",
+            "tree_fg": "#e9dfdb",
+            "sel_fg": "#ffffff",
+            "extra": "",
+        },
+    },
+    "comic": {
+        "label": "Comic yellow & blue",
+        "short": "COMIC",
+        "style": "comic",  # square panels with black ink outlines, hard drop shadows and halftone dots
+        "jp": False,
+        "tagline": "SYSTEM WATCH // ON PATROL",
+        "colors": {
+            "bg": "#070d26",
+            "panel": "#142a70",
+            "panel2": "#1d3790",
+            "accent": "#ffd21f",
+            "text": "#fbf6e9",
+            "muted": "#b7c3ea",
+            "dim": "#7f8fc4",
+            "ink": "#03050d",
+            "trail": "#ff2a3d",
+        },
+        "rgba": {
+            "peak": (1, 1, 1, 0.95),
+            "scan": (1, 1, 1, 0.07),  # halftone dots
+            "title": (0.02, 0.04, 0.16, 1),
+            "title_shadow": (1.0, 0.16, 0.24, 1),
+            "tagline": (0.02, 0.04, 0.16, 0.9),
+            "block_scan": (1, 1, 1, 0.22),  # halftone over the title block
+        },
+        "status": {"ok": "#ffd21f", "info": "#8fb8ff", "warn": "#ff7a1a", "bad": "#ff2a3d"},
+        "series": ("#53d3ff", "#ff5ca8", "#8fe04a"),
+        "fonts": {
+            "title": "Impact, Anton, Arial Black, DejaVu Sans Condensed, Sans",
+            "mono": "Cascadia Mono, Fira Code, Ubuntu Sans Mono, DejaVu Sans Mono, Monospace",
+            "body": "Ubuntu Sans, Noto Sans, DejaVu Sans, Sans",
+            "title_italic": True,
+            "title_weight": "normal",
+        },
+        "css": {
+            "bg_image": "background-image: radial-gradient(circle, rgba(255,255,255,0.05) 1px, transparent 1.6px);\n"
+                        "  background-size: 7px 7px;",
+            "card": "#11235e",
+            "tree_bg": "#0a1438",
+            "tree_fg": "#eef0fa",
+            "sel_fg": "#03050d",
+            "extra": """
+window.lm-window .lm-card { border: 2px solid #03050d; border-left-width: 6px; }
+window.lm-window scrolledwindow { border: 2px solid #03050d; }
+window.lm-window treeview.view header button { border-color: #03050d; }
+window.lm-window button.lm-btn { background-color: #142a70; border: 2px solid #03050d; box-shadow: 3px 3px 0 #03050d; }
+window.lm-window button.lm-btn:hover { background-color: #1d3790; }
+window.lm-window button.lm-btn-hot { background-color: #ffd21f; border-color: #03050d; }
+window.lm-window button.lm-btn-hot label { color: #03050d; }
+window.lm-window button.lm-btn:disabled { border-color: rgba(3, 5, 13, 0.6); box-shadow: none; }
+window.lm-window button.lm-btn:active, window.lm-window button.lm-btn:checked { background-color: #ffd21f; }
+window.lm-window button.lm-btn:active label, window.lm-window button.lm-btn:checked label { color: #03050d; }
+messagedialog.lm-window .dialog-action-box button { border: 2px solid #03050d; }
+messagedialog.lm-window .dialog-action-box button.lm-accent { background-color: #ffd21f; }
+messagedialog.lm-window .dialog-action-box button.lm-accent label { color: #03050d; }
+menu.lm-menu { border: 2px solid #03050d; }
+menu.lm-menu menuitem:hover { background-color: #ffd21f; }
+menu.lm-menu menuitem:hover label { color: #03050d; }
+tooltip.background { border: 2px solid #03050d; }
+""",
+        },
+    },
 }
-SERIES = [("cpu_wait", "CPU", "#5a8cff"), ("mem_wait", "MEMORY", "#f0449a"), ("io_wait", "DISK", "#7fb020")]
-TITLE_FONT = "Noto Sans CJK JP, DejaVu Sans Condensed, Sans"
-MONO_FONT = "Cascadia Mono, Fira Code, Ubuntu Sans Mono, DejaVu Sans Mono, Monospace"
-BODY_FONT = "Ubuntu Sans, Noto Sans, DejaVu Sans, Sans"
+DEFAULT_THEME = "neo-red"
+
+# The live theme. These are filled (in place) by apply_theme() and read at draw time.
+THEME = {}
+C = {}
+RGBA = {}
+SERIES = [("cpu_wait", "CPU", ""), ("mem_wait", "MEMORY", ""), ("io_wait", "DISK", "")]
+TITLE_FONT = MONO_FONT = BODY_FONT = ""
+
+
+def apply_theme(key):
+    """Switch the whole look; every widget picks it up on its next draw. Returns the key actually used."""
+    global TITLE_FONT, MONO_FONT, BODY_FONT
+    key = key if key in THEMES else DEFAULT_THEME
+    t = THEMES[key]
+    THEME.clear()
+    THEME.update(t, key=key)
+    C.clear()
+    C.update(t["colors"])
+    RGBA.clear()
+    RGBA.update(t["rgba"])
+    STATUS_COLOR.update(t["status"])
+    SERIES[:] = [(k, label, color) for (k, label, _), color in zip(SERIES, t["series"])]
+    TITLE_FONT, MONO_FONT, BODY_FONT = t["fonts"]["title"], t["fonts"]["mono"], t["fonts"]["body"]
+    return key
+
+
+def jp(text):
+    """The theme's small Japanese sub-label, or nothing."""
+    return text if THEME.get("jp") else ""
+
+
+apply_theme(DEFAULT_THEME)
 
 
 def hex_rgb(h):
@@ -1662,12 +1794,17 @@ def font(family, px, weight=None):
     desc.set_absolute_size(px * Pango.SCALE)
     if weight is not None:
         desc.set_weight(weight)
+    if family == TITLE_FONT and THEME["fonts"]["title_italic"]:
+        desc.set_style(Pango.Style.ITALIC)
+    if family == TITLE_FONT and THEME["fonts"]["title_weight"] and weight is not None:
+        desc.set_weight(Pango.Weight.NORMAL)
     return desc
 
 
 def spaced(text, color, spacing=1.5):
     """Letter-spaced uppercase markup, the HUD label style."""
-    return f'<span letter_spacing="{int(spacing * 1024)}" foreground="{color}">{esc(text)}</span>'
+    # no-break spaces: with letter spacing, some fonts (Impact) otherwise wrap a label at its space
+    return f'<span letter_spacing="{int(spacing * 1024)}" foreground="{color}">{esc(text).replace(" ", "\u00a0")}</span>'
 
 
 def zone(m, pos):
@@ -1711,6 +1848,54 @@ def draw_text(cr, widget, x, y, text, desc, color, align="left", width=None, mar
 
 
 def panel(cr, w, h, cut=10, accent=True):
+    """A card in the theme's style."""
+    if THEME["style"] == "comic":
+        comic_panel(cr, w, h, accent)
+    else:
+        hud_panel(cr, w, h, cut, accent)
+
+
+def halftone(cr, x, y, w, h, color, step=6, corner="right"):
+    """Comic halftone: a dot grid whose dots shrink away from one corner."""
+    cr.set_source_rgba(*color)
+    span = math.hypot(w, h) or 1
+    for j in range(int(h // step) + 1):
+        for i in range(int(w // step) + 1):
+            px, py = x + i * step + (step / 2 if j % 2 else 0), y + j * step
+            d = math.hypot((x + w - px) if corner == "right" else (px - x), py - y) / span
+            r = step * 0.42 * (1 - d * 1.6)
+            if r > 0.35:
+                cr.arc(px, py, r, 0, 2 * math.pi)
+                cr.new_sub_path()
+    cr.fill()
+
+
+def comic_panel(cr, w, h, accent=True):
+    """A comic-book panel: black ink outline, hard drop shadow, halftone in the top-right corner, a yellow tab."""
+    sh = 4
+    w, h = w - sh, h - sh
+    cr.set_source_rgba(*rgba(C["ink"], 0.95))
+    cr.rectangle(sh, sh, w, h)
+    cr.fill()
+    cr.set_source_rgba(*rgba(C["panel"]))
+    cr.rectangle(0, 0, w, h)
+    cr.fill()
+    cr.save()
+    cr.rectangle(0, 0, w, h)
+    cr.clip()
+    halftone(cr, w * 0.45, 0, w * 0.55, min(h, 70), RGBA["scan"])
+    cr.restore()
+    cr.set_line_width(2.5)
+    cr.set_source_rgba(*rgba(C["ink"]))
+    cr.rectangle(1.25, 1.25, w - 2.5, h - 2.5)
+    cr.stroke()
+    if accent:
+        cr.set_source_rgba(*rgba(C["accent"]))
+        cr.rectangle(2.5, 2.5, 34, 3)
+        cr.fill()
+
+
+def hud_panel(cr, w, h, cut=10, accent=True):
     """A card with two cut corners, faint scanlines and a bright corner bracket."""
 
     def path():
@@ -1728,18 +1913,18 @@ def panel(cr, w, h, cut=10, accent=True):
     cr.fill_preserve()
     cr.save()
     cr.clip()
-    cr.set_source_rgba(1, 1, 1, 0.018)
+    cr.set_source_rgba(*RGBA["scan"])
     for y in range(1, int(h), 3):
         cr.rectangle(0, y, w, 1)
     cr.fill()
     cr.restore()
     path()
     cr.set_line_width(1)
-    cr.set_source_rgba(*rgba(C["red"], 0.32))
+    cr.set_source_rgba(*rgba(C["accent"], 0.32))
     cr.stroke()
     if accent:
         cr.set_line_width(2)
-        cr.set_source_rgba(*rgba(C["red"], 0.95))
+        cr.set_source_rgba(*rgba(C["accent"], 0.95))
         cr.move_to(1, cut + 10)
         cr.line_to(1, cut)
         cr.line_to(cut, 1)
@@ -1807,8 +1992,8 @@ class RingGauge(Gtk.DrawingArea if Gtk else object):
         m = self.metric
         if not m:
             return
-        draw_text(cr, self, 12, 7, spaced(m.label, C["red"]), font(TITLE_FONT, 12, Pango.Weight.HEAVY), (1, 1, 1, 1), markup=True)
-        draw_text(cr, self, W - 10, 9, m.jp, font(TITLE_FONT, 9), rgba(C["dim"]), align="right")
+        draw_text(cr, self, 12, 7, spaced(m.label, C["accent"]), font(TITLE_FONT, 12, Pango.Weight.HEAVY), (1, 1, 1, 1), markup=True)
+        draw_text(cr, self, W - 10, 9, jp(m.jp), font(TITLE_FONT, 9), rgba(C["dim"]), align="right")
         r = min(W - 34, H - 56) / 2
         cx, cy = W / 2, 24 + r + 6
         n, start, sweep, gap = self.SEGMENTS, 135.0, 270.0, 1.6
@@ -1843,7 +2028,7 @@ class RingGauge(Gtk.DrawingArea if Gtk else object):
             if limit is not None:
                 tick(limit, r + 7, r + 12, rgba(STATUS_COLOR[lvl], 0.9), 2)
         if m.peak is not None:
-            tick(m.peak, r - 7, r + 7, (1, 1, 1, 0.85), 2)
+            tick(m.peak, r - 7, r + 7, RGBA["peak"], 2)
         draw_text(cr, self, cx, cy - 22, m.text, font(MONO_FONT, 27, Pango.Weight.BOLD), rgba(level_color(m.level)), align="center")
         color = STATUS_COLOR[zone(m, m.value or 0)]
         sparkline(cr, cx - r * 0.62, cy + r * 0.32, r * 1.24, r * 0.42, m.history, m.scale, color)
@@ -1894,9 +2079,9 @@ class MetricTile(Gtk.DrawingArea if Gtk else object):
         if not m:
             return
         pad = 11
-        lw, _ = draw_text(cr, self, pad, 5, spaced(m.label, C["red"], 1.2), font(TITLE_FONT, 11, Pango.Weight.HEAVY),
+        lw, _ = draw_text(cr, self, pad, 5, spaced(m.label, C["accent"], 1.2), font(TITLE_FONT, 11, Pango.Weight.HEAVY),
                           (1, 1, 1, 1), markup=True)
-        draw_text(cr, self, pad + lw + 8, 6, m.jp, font(TITLE_FONT, 9), rgba(C["dim"]))
+        draw_text(cr, self, pad + lw + 8, 6, jp(m.jp), font(TITLE_FONT, 9), rgba(C["dim"]))
         if m.level in ("warn", "bad"):
             draw_text(cr, self, W - pad, 3, GLYPH[m.level], font(BODY_FONT, 13, Pango.Weight.BOLD),
                       rgba(STATUS_COLOR[m.level]), align="right")
@@ -1929,7 +2114,7 @@ class MetricTile(Gtk.DrawingArea if Gtk else object):
 class TopApps(Gtk.DrawingArea if Gtk else object):
     """htop-style per-app bars, coloured like the matching chart line (CPU / memory / disk)."""
 
-    GROUPS = (("cpu", "CPU", "プロセッサ", "#5a8cff"), ("ram", "RAM", "メモリ", "#f0449a"), ("io", "DISK", "ディスク", "#7fb020"))
+    GROUPS = (("cpu", "CPU", "プロセッサ"), ("ram", "RAM", "メモリ"), ("io", "DISK", "ディスク"))  # coloured like SERIES
 
     def __init__(self):
         super().__init__()
@@ -1946,10 +2131,10 @@ class TopApps(Gtk.DrawingArea if Gtk else object):
         panel(cr, W, H)
         y, pad = 8, 12
         name_w, val_w = W * 0.36, 74
-        for key, title, jp, color in self.GROUPS:
-            tw, _ = draw_text(cr, self, pad, y, spaced(title, C["red"], 1.2), font(TITLE_FONT, 11, Pango.Weight.HEAVY),
+        for (key, title, sub), (_, _, color) in zip(self.GROUPS, SERIES):
+            tw, _ = draw_text(cr, self, pad, y, spaced(title, C["accent"], 1.2), font(TITLE_FONT, 11, Pango.Weight.HEAVY),
                               (1, 1, 1, 1), markup=True)
-            draw_text(cr, self, pad + tw + 8, y + 1, jp, font(TITLE_FONT, 9), rgba(C["dim"]))
+            draw_text(cr, self, pad + tw + 8, y + 1, jp(sub), font(TITLE_FONT, 9), rgba(C["dim"]))
             y += 18
             items = self.top.get(key) or []
             if key == "cpu":
@@ -2017,9 +2202,9 @@ class CoreBars(Gtk.DrawingArea if Gtk else object):
         if not m or not m.values:
             return
         pad = 12
-        lw, _ = draw_text(cr, self, pad, 6, spaced("CORES", C["red"], 1.2), font(TITLE_FONT, 11, Pango.Weight.HEAVY),
+        lw, _ = draw_text(cr, self, pad, 6, spaced("CORES", C["accent"], 1.2), font(TITLE_FONT, 11, Pango.Weight.HEAVY),
                           (1, 1, 1, 1), markup=True)
-        jw, _ = draw_text(cr, self, pad + lw + 8, 7, "コア", font(TITLE_FONT, 9), rgba(C["dim"]))
+        jw, _ = draw_text(cr, self, pad + lw + 8, 7, jp("コア"), font(TITLE_FONT, 9), rgba(C["dim"]))
         draw_text(cr, self, W - pad, 7, (GLYPH["warn"] + " " if m.level == "warn" else "") + m.sub,
                   font(BODY_FONT, 10.5), rgba(STATUS_COLOR["warn"] if m.level == "warn" else C["muted"]),
                   align="right", width=W - 2 * pad - lw - jw - 20)
@@ -2058,7 +2243,7 @@ class CoreBars(Gtk.DrawingArea if Gtk else object):
                 pk = (m.peaks or {}).get(n)
                 if pk and pk > v + 1:
                     y = round(bottom - min(pk, 100) / 100 * (bottom - top)) + 0.5
-                    cr.set_source_rgba(1, 1, 1, 0.85)
+                    cr.set_source_rgba(*RGBA["peak"])
                     cr.set_line_width(2)
                     cr.move_to(x, y)
                     cr.line_to(x + bw, y)
@@ -2079,26 +2264,38 @@ def tray_icon(level, lit, segments=8):
     """Panel icon: a small ring filled to the CPU load, coloured by the overall status. Cached as PNG files."""
     if cairo is None:
         return "utilities-system-monitor"
-    path = ICON_DIR / f"{level}-{lit}.png"
+    path = ICON_DIR / f"{THEME['key']}-{level}-{lit}.png"
     if not path.exists():
         ICON_DIR.mkdir(parents=True, exist_ok=True)
         surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 64, 64)
         cr = cairo.Context(surf)
         color = STATUS_COLOR[level if level in ("warn", "bad") else "ok"]
         step = 270 / segments
+        comic = THEME["style"] == "comic"
+        if comic:  # black ink under the ring
+            cr.arc(32, 33, 23, math.radians(133), math.radians(407))
+            cr.set_line_width(17)
+            cr.set_source_rgba(*rgba(C["ink"]))
+            cr.stroke()
         for i in range(segments):
             cr.new_path()
             cr.arc(32, 33, 23, math.radians(135 + i * step), math.radians(135 + (i + 1) * step - 7))
             cr.set_line_width(12)
             cr.set_source_rgba(*(rgba(color) if i < lit else rgba(C["muted"], 0.45)))
             cr.stroke()
-        cr.move_to(32, 22)  # red diamond in the middle: the app's mark
+        cr.move_to(32, 22)  # diamond in the middle, in the accent colour: the app's mark
         cr.line_to(42, 32)
         cr.line_to(32, 42)
         cr.line_to(22, 32)
         cr.close_path()
-        cr.set_source_rgba(*rgba(C["red"]))
-        cr.fill()
+        cr.set_source_rgba(*rgba(C["accent"]))
+        if comic:
+            cr.fill_preserve()
+            cr.set_line_width(3)
+            cr.set_source_rgba(*rgba(C["ink"]))
+            cr.stroke()
+        else:
+            cr.fill()
         tmp = path.with_suffix(".tmp")
         surf.write_to_png(str(tmp))
         tmp.replace(path)
@@ -2125,9 +2322,9 @@ class TrayPeek(Gtk.DrawingArea if Gtk else object):
         W, H = self.get_allocated_width(), self.get_allocated_height()
         panel(cr, W, H, cut=8)
         pad = 12
-        tw, _ = draw_text(cr, self, pad, 6, spaced("LAG MONITOR", C["red"], 1.5), font(TITLE_FONT, 11, Pango.Weight.HEAVY),
+        tw, _ = draw_text(cr, self, pad, 6, spaced("LAG MONITOR", C["accent"], 1.5), font(TITLE_FONT, 11, Pango.Weight.HEAVY),
                           (1, 1, 1, 1), markup=True)
-        draw_text(cr, self, pad + tw + 8, 7, "ラグ監視", font(TITLE_FONT, 9), rgba(C["dim"]))
+        draw_text(cr, self, pad + tw + 8, 7, jp("ラグ監視"), font(TITLE_FONT, 9), rgba(C["dim"]))
         draw_text(cr, self, W - pad, 7, datetime.now().strftime("%H:%M:%S"), font(MONO_FONT, 10), rgba(C["dim"]),
                   align="right")
         bad = self.level in ("warn", "bad")
@@ -2139,7 +2336,7 @@ class TrayPeek(Gtk.DrawingArea if Gtk else object):
             m = self.ms.get(key)
             if not m:
                 continue
-            draw_text(cr, self, pad, y - 5, spaced(m.label, C["red"], 1.0), font(TITLE_FONT, 10, Pango.Weight.HEAVY),
+            draw_text(cr, self, pad, y - 5, spaced(m.label, C["accent"], 1.0), font(TITLE_FONT, 10, Pango.Weight.HEAVY),
                       (1, 1, 1, 1), markup=True)
             draw_text(cr, self, W - pad, y - 6, m.text, font(MONO_FONT, 12, Pango.Weight.BOLD),
                       rgba(level_color(m.level)), align="right")
@@ -2148,7 +2345,7 @@ class TrayPeek(Gtk.DrawingArea if Gtk else object):
             y += 21
         cores = self.ms.get("cores")
         if cores and cores.values:
-            draw_text(cr, self, pad, y - 3, spaced("CORES", C["red"], 1.0), font(TITLE_FONT, 10, Pango.Weight.HEAVY),
+            draw_text(cr, self, pad, y - 3, spaced("CORES", C["accent"], 1.0), font(TITLE_FONT, 10, Pango.Weight.HEAVY),
                       (1, 1, 1, 1), markup=True)
             draw_text(cr, self, W - pad, y - 4, cores.text, font(MONO_FONT, 12, Pango.Weight.BOLD),
                       rgba(level_color(cores.level)), align="right")
@@ -2166,6 +2363,34 @@ class TrayPeek(Gtk.DrawingArea if Gtk else object):
                 cr.fill()
             y += 24
         draw_text(cr, self, pad, H - 21, self.freeze, font(BODY_FONT, 10.5), rgba(C["muted"]), width=W - 2 * pad)
+
+
+class ThemeMenu:
+    """Radio list of the themes, used under the window's THEME button and in the tray menu."""
+
+    def __init__(self, window, menu=None):
+        self.window = window
+        self.syncing = False
+        self.menu = menu or Gtk.Menu()
+        self.menu.get_style_context().add_class("lm-menu")
+        self.items, group = {}, None
+        for key, theme in THEMES.items():
+            item = Gtk.RadioMenuItem.new_with_label_from_widget(group, theme["label"])
+            group = item
+            item.connect("toggled", self.on_toggled, key)
+            self.menu.append(item)
+            self.items[key] = item
+        self.menu.show_all()
+        self.sync()
+
+    def sync(self):
+        self.syncing = True
+        self.items.get(THEME["key"], self.items[DEFAULT_THEME]).set_active(True)
+        self.syncing = False
+
+    def on_toggled(self, item, key):
+        if item.get_active() and not self.syncing and key != THEME["key"]:
+            self.window.set_theme(key)
 
 
 class Tray:
@@ -2215,6 +2440,10 @@ class Tray:
             self.close_items[value] = item
         close.set_submenu(sub)
         menu.append(close)
+        theme = Gtk.MenuItem(label="Theme")
+        self.theme_menu = ThemeMenu(self.window)
+        theme.set_submenu(self.theme_menu.menu)
+        menu.append(theme)
         self.login_item = Gtk.CheckMenuItem(label="Start at login, in the tray")
         self.login_item.connect("toggled", self.on_login_toggled)
         menu.append(self.login_item)
@@ -2253,6 +2482,11 @@ class Tray:
         if item.get_active() and not self.syncing:
             self.window.set_close_action(value)
 
+    def theme_changed(self):
+        self.theme_menu.sync()
+        self.icon_key = None  # redraw the icon in the new colours on the next update
+        self.peek.queue_draw()
+
     def on_activate(self, _icon, button, _time):
         if button == 1:
             self.window.toggle_from_tray()
@@ -2287,31 +2521,11 @@ class HeaderBanner(Gtk.DrawingArea if Gtk else object):
 
     def on_draw(self, widget, cr):
         W, H = self.get_allocated_width(), self.get_allocated_height()
-        cr.set_source_rgba(*rgba(C["panel"], 0.96))
-        cr.rectangle(0, 0, W, H)
-        cr.fill()
         bw = 262
-        cr.move_to(0, 0)
-        cr.line_to(bw, 0)
-        cr.line_to(bw - 24, H)
-        cr.line_to(0, H)
-        cr.close_path()
-        cr.set_source_rgba(*rgba(C["red"]))
-        cr.fill()
-        cr.set_source_rgba(0, 0, 0, 0.12)  # scanlines over the red block
-        for y in range(1, H, 3):
-            cr.rectangle(0, y, bw, 1)
-        cr.fill()
-        draw_text(cr, self, 16, 4, spaced("LAG MONITOR", "#ffffff", 2.5), font(TITLE_FONT, 25, Pango.Weight.HEAVY),
-                  (1, 1, 1, 1), markup=True)
-        draw_text(cr, self, 18, 40, "ラグ監視 // SYSTEM WATCH", font(TITLE_FONT, 11, Pango.Weight.BOLD), (0.1, 0.0, 0.02, 0.85))
-        if cairo:  # red light trail along the bottom edge
-            grad = cairo.LinearGradient(bw - 24, 0, W, 0)
-            grad.add_color_stop_rgba(0, *rgba(C["red"], 1))
-            grad.add_color_stop_rgba(1, *rgba(C["red"], 0))
-            cr.set_source(grad)
-            cr.rectangle(bw - 24, H - 3, W - bw + 24, 2)
-            cr.fill()
+        if THEME["style"] == "comic":
+            self.draw_comic_block(cr, W, H, bw)
+        else:
+            self.draw_hud_block(cr, W, H, bw)
         color = STATUS_COLOR[self.level] if self.level in ("warn", "bad") else STATUS_COLOR["ok"]
         alpha = 0.6 + 0.4 * abs(math.sin(time.time() * 3)) if self.level == "bad" else 1.0
         x0, right = bw + 6, 190
@@ -2323,6 +2537,96 @@ class HeaderBanner(Gtk.DrawingArea if Gtk else object):
                   rgba(C["text"]), align="right")
         draw_text(cr, self, W - 14, 40, f"WATCHING SINCE {fmt_clock(self.started)}", font(MONO_FONT, 10), rgba(C["dim"]),
                   align="right")
+
+    def title(self, cr, x, y, spacing):
+        """"LAG MONITOR" in the title block, with the theme's offset shadow if it has one."""
+        desc = font(TITLE_FONT, 25, Pango.Weight.HEAVY)
+        if RGBA["title_shadow"]:
+            draw_text(cr, self, x + 3, y + 3, f'<span letter_spacing="{int(spacing * 1024)}">LAG MONITOR</span>', desc,
+                      RGBA["title_shadow"], markup=True)
+            draw_text(cr, self, x, y, f'<span letter_spacing="{int(spacing * 1024)}">LAG MONITOR</span>', desc,
+                      RGBA["title"], markup=True)
+        else:
+            draw_text(cr, self, x, y, spaced("LAG MONITOR", "#ffffff", spacing), desc, RGBA["title"], markup=True)
+
+    def draw_hud_block(self, cr, W, H, bw):
+        cr.set_source_rgba(*rgba(C["panel"], 0.96))
+        cr.rectangle(0, 0, W, H)
+        cr.fill()
+        cr.move_to(0, 0)
+        cr.line_to(bw, 0)
+        cr.line_to(bw - 24, H)
+        cr.line_to(0, H)
+        cr.close_path()
+        cr.set_source_rgba(*rgba(C["accent"]))
+        cr.fill()
+        cr.set_source_rgba(*RGBA["block_scan"])  # scanlines over the title block
+        for y in range(1, H, 3):
+            cr.rectangle(0, y, bw, 1)
+        cr.fill()
+        self.title(cr, 16, 4, 2.5)
+        draw_text(cr, self, 18, 40, THEME["tagline"], font(TITLE_FONT, 11, Pango.Weight.BOLD), RGBA["tagline"])
+        if cairo:  # light trail along the bottom edge
+            grad = cairo.LinearGradient(bw - 24, 0, W, 0)
+            grad.add_color_stop_rgba(0, *rgba(C["trail"], 1))
+            grad.add_color_stop_rgba(1, *rgba(C["trail"], 0))
+            cr.set_source(grad)
+            cr.rectangle(bw - 24, H - 3, W - bw + 24, 2)
+            cr.fill()
+
+    def draw_comic_block(self, cr, W, H, bw):
+        """Blue strip with speed lines, a yellow slanted caption block in black ink, a red underline."""
+        cr.set_source_rgba(*rgba(C["panel"]))
+        cr.rectangle(0, 0, W, H)
+        cr.fill()
+        cr.save()
+        cr.rectangle(0, 0, W, H)
+        cr.clip()
+        cr.set_source_rgba(1, 1, 1, 0.045)  # speed lines fanning out to the right
+        for i in range(14):
+            y0 = H / 2 + (i - 6.5) * 2
+            cr.move_to(bw, y0)
+            cr.line_to(W, y0 + (i - 6.5) * 9)
+            cr.line_to(W, y0 + (i - 6.5) * 9 + 4)
+            cr.close_path()
+        cr.fill()
+        halftone(cr, W - 360, 0, 360, H, RGBA["scan"], step=6)
+        cr.restore()
+        cr.set_source_rgba(*rgba(C["ink"]))  # ink outline of the strip
+        cr.set_line_width(3)
+        cr.rectangle(1.5, 1.5, W - 3, H - 3)
+        cr.stroke()
+
+        def block():
+            cr.new_path()
+            cr.move_to(0, 0)
+            cr.line_to(bw, 0)
+            cr.line_to(bw - 24, H)
+            cr.line_to(0, H)
+            cr.close_path()
+
+        cr.save()
+        cr.translate(5, 0)  # hard shadow
+        block()
+        cr.set_source_rgba(*rgba(C["ink"]))
+        cr.fill()
+        cr.restore()
+        block()
+        cr.set_source_rgba(*rgba(C["accent"]))
+        cr.fill_preserve()
+        cr.save()
+        cr.clip()
+        halftone(cr, 0, 0, bw, H, RGBA["block_scan"], step=5, corner="left")
+        cr.restore()
+        block()
+        cr.set_source_rgba(*rgba(C["ink"]))
+        cr.set_line_width(3)
+        cr.stroke()
+        self.title(cr, 14, 2, 1.5)
+        draw_text(cr, self, 16, 40, THEME["tagline"], font(TITLE_FONT, 12), RGBA["tagline"])
+        cr.set_source_rgba(*rgba(C["trail"]))  # red underline
+        cr.rectangle(bw - 20, H - 5.5, W - bw + 20 - 3, 2.5)
+        cr.fill()
 
 
 class Timeline(Gtk.DrawingArea if Gtk else object):
@@ -2362,9 +2666,9 @@ class Timeline(Gtk.DrawingArea if Gtk else object):
             marks += [(f[0], "F") for f in s.freezes if f[0] >= t0]
             marks += [(p[1], "F") for p in s.pending_freezes]
         marks.sort()
-        tw, _ = draw_text(cr, self, 12, 7, spaced("TIMELINE", C["red"], 1.2), font(TITLE_FONT, 11, Pango.Weight.HEAVY),
+        tw, _ = draw_text(cr, self, 12, 7, spaced("TIMELINE", C["accent"], 1.2), font(TITLE_FONT, 11, Pango.Weight.HEAVY),
                           (1, 1, 1, 1), markup=True)
-        draw_text(cr, self, 12 + tw + 8, 8, "タイムライン · % of the time programs had to wait", font(BODY_FONT, 10),
+        draw_text(cr, self, 12 + tw + 8, 8, jp("タイムライン · ") + "% of the time programs had to wait", font(BODY_FONT, 10),
                   rgba(C["dim"]))
         x = W - 12
         for letter, name in reversed(list(marker_names.items())):
@@ -2395,7 +2699,7 @@ class Timeline(Gtk.DrawingArea if Gtk else object):
         cr.set_line_width(1)
         for frac in (0, 0.5, 1):
             yy = round(Y(ymax * frac)) + 0.5
-            cr.set_source_rgba(*rgba(C["red"], 0.45 if frac == 0 else 0.14))
+            cr.set_source_rgba(*rgba(C["accent"], 0.45 if frac == 0 else 0.14))
             cr.move_to(pad_l, yy)
             cr.line_to(pad_l + pw, yy)
             cr.stroke()
@@ -2469,7 +2773,7 @@ class Timeline(Gtk.DrawingArea if Gtk else object):
         cr.set_source_rgba(*rgba(C["panel2"], 0.97))
         cr.rectangle(bx, by, w + 14, h + 10)
         cr.fill()
-        cr.set_source_rgba(*rgba(C["red"], 0.8))
+        cr.set_source_rgba(*rgba(C["accent"], 0.8))
         cr.rectangle(bx + 0.5, by + 0.5, w + 13, h + 9)
         cr.stroke()
         cr.set_source_rgba(*rgba(C["text"]))
@@ -2477,72 +2781,86 @@ class Timeline(Gtk.DrawingArea if Gtk else object):
         PangoCairo.show_layout(cr, layout)
 
 
-CSS = """
+CSS_TEMPLATE = """
 window.lm-window {
-  background-color: #0b0608;
-  background-image: repeating-linear-gradient(to bottom, rgba(255,255,255,0.016) 0px, rgba(255,255,255,0.016) 1px,
-                                              transparent 1px, transparent 3px);
-  color: #f2e9e4;
+  background-color: $bg;
+  $bg_image
+  color: $text;
 }
-window.lm-window label { color: #f2e9e4; }
-.lm-card { background-color: #170a0f; border-left: 3px solid #ff2d4b; }
-.lm-card-warn { border-left-color: #ffb020; }
-.lm-card-info { border-left-color: #5a8cff; }
-.lm-card-bad { background-color: rgba(255, 45, 75, 0.09); }
-window.lm-window .lm-detail { color: #a89a96; }
+window.lm-window label { color: $text; }
+.lm-card { background-color: $card; border-left: 3px solid $bad; }
+.lm-card-warn { border-left-color: $warn; }
+.lm-card-info { border-left-color: $info; }
+.lm-card-bad { background-color: rgba($bad_rgb, 0.09); }
+window.lm-window .lm-detail { color: $muted; }
 window.lm-window treeview.view {
-  background-color: #0f080b; color: #e9dfdb;
+  background-color: $tree_bg; color: $tree_fg;
   font-family: "Cascadia Mono", "Fira Code", "DejaVu Sans Mono", monospace; font-size: 9pt;
 }
-window.lm-window treeview.view:selected { background-color: rgba(232, 19, 43, 0.45); color: #ffffff; }
+window.lm-window treeview.view:selected { background-color: rgba($accent_rgb, 0.45); color: $sel_fg; }
 window.lm-window treeview.view header button {
-  background-color: #170a0f; background-image: none; color: #e8132b; font-weight: bold;
-  border-color: rgba(232, 19, 43, 0.35); box-shadow: none; text-shadow: none;
+  background-color: $card; background-image: none; color: $accent; font-weight: bold;
+  border-color: rgba($accent_rgb, 0.35); box-shadow: none; text-shadow: none;
 }
-window.lm-window treeview.view header button label { color: #e8132b; }
-window.lm-window scrolledwindow { background-color: #0f080b; border: 1px solid rgba(232, 19, 43, 0.3); }
+window.lm-window treeview.view header button label { color: $accent; }
+window.lm-window scrolledwindow { background-color: $tree_bg; border: 1px solid rgba($accent_rgb, 0.3); }
 window.lm-window .lm-problems { background-color: transparent; }
-window.lm-window scrollbar { background-color: #0b0608; border: none; }
-window.lm-window scrollbar slider { background-color: rgba(232, 19, 43, 0.55); border: none; min-width: 6px; min-height: 6px; }
+window.lm-window scrollbar { background-color: $bg; border: none; }
+window.lm-window scrollbar slider { background-color: rgba($accent_rgb, 0.55); border: none; min-width: 6px; min-height: 6px; }
 window.lm-window button.lm-btn {
-  background-color: transparent; background-image: none; color: #f2e9e4; border: 1px solid rgba(232, 19, 43, 0.75);
+  background-color: transparent; background-image: none; color: $text; border: 1px solid rgba($accent_rgb, 0.75);
   border-radius: 0; box-shadow: none; text-shadow: none; font-weight: bold; padding: 3px 14px;
 }
-window.lm-window button.lm-btn label { color: #f2e9e4; }
-window.lm-window button.lm-btn:hover { background-color: rgba(232, 19, 43, 0.35); }
-window.lm-window button.lm-btn-hot { background-color: rgba(232, 19, 43, 0.6); border-color: #ff2d4b; }
-window.lm-window button.lm-btn:disabled { border-color: rgba(232, 19, 43, 0.25); background-color: transparent; }
-window.lm-window button.lm-btn:disabled label { color: #6b5d5a; }
-window.lm-window checkbutton label { color: #a89a96; }
+window.lm-window button.lm-btn label { color: $text; }
+window.lm-window button.lm-btn:hover { background-color: rgba($accent_rgb, 0.35); }
+window.lm-window button.lm-btn-hot { background-color: rgba($accent_rgb, 0.6); border-color: $bad; }
+window.lm-window button.lm-btn:disabled { border-color: rgba($accent_rgb, 0.25); background-color: transparent; }
+window.lm-window button.lm-btn:disabled label { color: $dim; }
+window.lm-window checkbutton label { color: $muted; }
 messagedialog.lm-window, messagedialog.lm-window .titlebar, messagedialog.lm-window .dialog-action-box {
-  background-color: #140a0e; background-image: none; color: #f2e9e4; border-color: rgba(232, 19, 43, 0.5);
+  background-color: $panel; background-image: none; color: $text; border-color: rgba($accent_rgb, 0.5);
 }
-messagedialog.lm-window label { color: #f2e9e4; }
-messagedialog.lm-window image { color: #e8132b; }
+messagedialog.lm-window label { color: $text; }
+messagedialog.lm-window image { color: $accent; }
 messagedialog.lm-window .dialog-action-box button {
-  background-color: transparent; background-image: none; color: #f2e9e4; border-radius: 0; box-shadow: none;
-  border: 1px solid rgba(232, 19, 43, 0.45); text-shadow: none;
+  background-color: transparent; background-image: none; color: $text; border-radius: 0; box-shadow: none;
+  border: 1px solid rgba($accent_rgb, 0.45); text-shadow: none;
 }
-messagedialog.lm-window .dialog-action-box button label { color: #f2e9e4; font-weight: bold; }
-messagedialog.lm-window .dialog-action-box button:hover { background-color: rgba(232, 19, 43, 0.35); }
-messagedialog.lm-window .dialog-action-box button.lm-accent { background-color: rgba(232, 19, 43, 0.6); }
-messagedialog.lm-window checkbutton label { color: #a89a96; }
-menu.lm-menu { background-color: #140a0e; border: 1px solid rgba(232, 19, 43, 0.6); padding: 3px 0; }
+messagedialog.lm-window .dialog-action-box button label { color: $text; font-weight: bold; }
+messagedialog.lm-window .dialog-action-box button:hover { background-color: rgba($accent_rgb, 0.35); }
+messagedialog.lm-window .dialog-action-box button.lm-accent { background-color: rgba($accent_rgb, 0.6); }
+messagedialog.lm-window checkbutton label { color: $muted; }
+menu.lm-menu { background-color: $panel; border: 1px solid rgba($accent_rgb, 0.6); padding: 3px 0; }
 menu.lm-menu menuitem { padding: 5px 14px; }
-menu.lm-menu menuitem label { color: #f2e9e4; }
-menu.lm-menu menuitem:hover { background-color: rgba(232, 19, 43, 0.45); }
+menu.lm-menu menuitem label { color: $text; }
+menu.lm-menu menuitem:hover { background-color: rgba($accent_rgb, 0.45); }
 menu.lm-menu menuitem.lm-card-item { padding: 0 3px; background-color: transparent; }
-menu.lm-menu separator { background-color: rgba(232, 19, 43, 0.3); min-height: 1px; margin: 3px 0; }
-menu.lm-menu radio, menu.lm-menu arrow { color: #e8132b; }
-tooltip.background { background-color: #1d0c13; border: 1px solid #e8132b; }
-tooltip label { color: #f2e9e4; }
-"""
+menu.lm-menu separator { background-color: rgba($accent_rgb, 0.3); min-height: 1px; margin: 3px 0; }
+menu.lm-menu radio, menu.lm-menu arrow { color: $accent; }
+tooltip.background { background-color: $panel2; border: 1px solid $accent; }
+tooltip label { color: $text; }
+$extra"""
 
 
-def section(title, jp):
-    label = Gtk.Label(xalign=0)
-    label.set_markup(f'<span font_family="{TITLE_FONT}" weight="heavy" size="10500">{spaced(title, C["red"], 1.5)}</span>'
-                     f'  <span foreground="{C["dim"]}" size="9000">{esc(jp)}</span>')
+def theme_css():
+    """The GTK CSS of the current theme."""
+    v = dict(THEME["css"], **C, **{k: STATUS_COLOR[k] for k in ("bad", "warn", "info")})
+    v["accent_rgb"] = ", ".join(str(round(x * 255)) for x in hex_rgb(C["accent"]))
+    v["bad_rgb"] = ", ".join(str(round(x * 255)) for x in hex_rgb(STATUS_COLOR["bad"]))
+    return string.Template(CSS_TEMPLATE).substitute(v)
+
+
+def section(title, sub):
+    """A heading label above a group of widgets; call again with the label to restyle it after a theme change."""
+    label = title if isinstance(title, Gtk.Label) else Gtk.Label(xalign=0)
+    if label is not title:
+        label.lm_text = (title, sub)
+    title, sub = label.lm_text
+    style = ' style="italic"' if THEME["fonts"]["title_italic"] else ""
+    weight = THEME["fonts"]["title_weight"] or "heavy"
+    label.set_markup(f'<span font_family="{TITLE_FONT}" weight="{weight}" size="10500"{style}>'
+                     f'{spaced(title, C["accent"], 1.5)}</span>'
+                     + (f'  <span foreground="{C["dim"]}" size="9000">{esc(sub)}</span>' if jp(sub) else ""))
     return label
 
 
@@ -2559,6 +2877,7 @@ class MainWindow(Gtk.ApplicationWindow if Gtk else object):
         self.swap = SwapClearer(store)
         self.swap_result = None
         self.settings = load_settings()
+        apply_theme(self.settings.get("theme", DEFAULT_THEME))
         self.saved_position = None
         self.last_focus_out = 0.0
         self.set_default_size(1250, 900)
@@ -2567,12 +2886,8 @@ class MainWindow(Gtk.ApplicationWindow if Gtk else object):
         settings = Gtk.Settings.get_default()
         if settings:
             settings.set_property("gtk-application-prefer-dark-theme", True)
-        provider = Gtk.CssProvider()
-        try:
-            provider.load_from_data(CSS.encode())
-        except GLib.Error:  # very old GTK without repeating gradients: drop the scanlines
-            provider.load_from_data(re.sub(r"background-image: repeating-linear-gradient\([^;]*;", "", CSS).encode())
-        Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        self.provider = None
+        self.load_css()
 
         outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         outer.set_border_width(10)
@@ -2601,7 +2916,9 @@ class MainWindow(Gtk.ApplicationWindow if Gtk else object):
         right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         right.set_size_request(400, -1)
         body.pack_start(right, True, True, 0)
-        right.pack_start(section("PROBLEMS", "問題"), False, False, 0)
+        self.sections = [section("PROBLEMS", "問題"), section("TOP APPS", "上位アプリ"),
+                         section(f"LOG · LAST {store.hours} H", "記録")]
+        right.pack_start(self.sections[0], False, False, 0)
         scroller = Gtk.ScrolledWindow()
         scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         scroller.set_min_content_height(150)
@@ -2612,12 +2929,12 @@ class MainWindow(Gtk.ApplicationWindow if Gtk else object):
         right.pack_start(scroller, True, True, 0)
         self.cores = CoreBars()
         right.pack_start(self.cores, False, False, 4)
-        right.pack_start(section("TOP APPS", "上位アプリ"), False, False, 2)
+        right.pack_start(self.sections[1], False, False, 2)
         self.top_apps = TopApps()
         right.pack_start(self.top_apps, False, False, 0)
 
         head = Gtk.Box(spacing=12)
-        head.pack_start(section(f"LOG · LAST {store.hours} H", "記録"), False, False, 0)
+        head.pack_start(self.sections[2], False, False, 0)
         self.show_info = Gtk.CheckButton(label="Show routine events")
         self.show_info.connect("toggled", lambda *_: self.refresh_history(force=True))
         head.pack_end(self.show_info, False, False, 0)
@@ -2652,6 +2969,14 @@ class MainWindow(Gtk.ApplicationWindow if Gtk else object):
         self.swap_button.get_style_context().add_class("lm-btn")
         self.swap_button.connect("clicked", self.on_clear_swap)
         footer.pack_start(self.swap_button, False, False, 0)
+        self.theme_button = Gtk.MenuButton()
+        self.theme_button.get_style_context().add_class("lm-btn")
+        self.theme_button.set_tooltip_text("Change the look of Lag Monitor")
+        self.theme_button.add(Gtk.Label())
+        self.theme_menu = ThemeMenu(self)
+        self.theme_button.set_popup(self.theme_menu.menu)
+        footer.pack_start(self.theme_button, False, False, 0)
+        self.sync_theme_button()
         self.notify_check = Gtk.CheckButton(label="Desktop notification on serious problems")
         self.notify_check.set_active(True)
         self.notify_check.connect("toggled", lambda b: setattr(self.store, "notify", b.get_active()))
@@ -2676,6 +3001,38 @@ class MainWindow(Gtk.ApplicationWindow if Gtk else object):
         GLib.timeout_add(1000, self.refresh)
         GLib.timeout_add(120, self.pulse)
         self.refresh()
+
+    def load_css(self):
+        screen = Gdk.Screen.get_default()
+        if self.provider:
+            Gtk.StyleContext.remove_provider_for_screen(screen, self.provider)
+        self.provider = Gtk.CssProvider()
+        css = theme_css()
+        try:
+            self.provider.load_from_data(css.encode())
+        except GLib.Error:  # very old GTK without gradients: drop the scanlines / dots
+            self.provider.load_from_data(re.sub(r"background-(image|size): [^;]*;", "", css).encode())
+        Gtk.StyleContext.add_provider_for_screen(screen, self.provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+    def sync_theme_button(self):
+        self.theme_button.get_child().set_text(f"THEME: {THEME['short']} ▾")
+
+    def set_theme(self, key):
+        """Switch the theme live and remember it."""
+        key = apply_theme(key)
+        self.settings["theme"] = key
+        save_settings(self.settings)
+        self.load_css()
+        for label in self.sections:
+            section(label, None)
+        self.sync_theme_button()
+        self.theme_menu.sync()
+        self.problem_sig = None  # rebuild the problem cards with the new colours
+        if self.tray:
+            self.tray.theme_changed()
+        self.refresh()
+        self.refresh_history(force=True)
+        self.queue_draw()
 
     def ping_x(self):
         """Screen watchdog: a round-trip to the X server; it blocks while Xorg is busy (e.g. re-probing monitors)."""
@@ -2726,7 +3083,8 @@ class MainWindow(Gtk.ApplicationWindow if Gtk else object):
                 self.problems.remove(child)
             if not issues:
                 empty = Gtk.Label(xalign=0)
-                empty.set_markup(f'<span font_family="{TITLE_FONT}" weight="heavy" size="16000">'
+                empty.set_markup(f'<span font_family="{TITLE_FONT}" weight="{THEME["fonts"]["title_weight"] or "heavy"}"'
+                                 f' size="16000"{' style="italic"' if THEME["fonts"]["title_italic"] else ""}>'
                                  f'{spaced("ALL CLEAR", STATUS_COLOR["ok"], 3)}</span>\n'
                                  f'<span foreground="{C["muted"]}">Nothing is slowing the PC down right now.</span>')
                 self.problems.pack_start(empty, False, False, 4)

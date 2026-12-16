@@ -46,8 +46,14 @@ GTK too): `lag-monitor --report`. Remove it (and its login entry) with `./instal
 
 ## The window
 
-A dark red-and-black HUD with heavy poster type, Japanese labels and scanlines, laid out like the
-hardware monitors gamers already know:
+Two looks to pick from with the **THEME** button at the bottom of the window (or *Theme* in the tray menu). The
+switch is instant and is remembered in `~/.config/lag-monitor/settings.json` (`"theme"`):
+
+- **Neo red** (default): a dark red-and-black cyberpunk HUD with heavy poster type, Japanese labels and scanlines.
+- **Comic yellow & blue**: bold yellow on deep blue, comic-book panels with black ink outlines, hard drop shadows,
+  halftone dots and slanted italic lettering. Here "fine" is yellow, warnings orange and problems red.
+
+Both are laid out like the hardware monitors gamers already know:
 
 - **Ring gauges** for CPU, GPU, RAM and swap: a segmented 270° ring that turns amber/red past its limits (the
   ticks on the rim), a white **peak-hold** tick for the last minute, and a 60-second graph inside the ring.
@@ -64,11 +70,11 @@ hardware monitors gamers already know:
 ## Tray icon
 
 While it runs, Lag Monitor sits in the panel tray next to the clock. The icon is a small ring filled to the CPU load,
-coloured by the overall status (cyan fine, amber warning, red problem), and its tooltip has the headline numbers.
+coloured by the overall status (in the Neo red theme: cyan fine, amber warning, red problem), and its tooltip has the headline numbers.
 
 - **Left-click** shows or hides the window.
 - **Right-click** opens a live card — status, CPU / GPU / RAM / swap bars, a mini per-core strip and recent
-  freezes — plus *Open*, *Copy report*, *When the window is closed* and *Quit*.
+  freezes — plus *Open*, *Copy report*, *When the window is closed*, *Theme* and *Quit*.
 - **Closing the window** asks whether to quit or keep running in the tray (with "Don't ask again"); change the
   answer later under *When the window is closed* in the tray menu. Kept in the tray, it still sends the desktop
   notifications. The choice is saved in `~/.config/lag-monitor/settings.json`.
@@ -87,19 +93,20 @@ everything back and still keep 10% (at least 1.5 GB) free, counting what zswap a
 asks first, shows what's left while it runs, and logs the result. Expect a minute or two of stutter while it reads
 swap back from disk, so don't do it mid-game; if RAM runs short meanwhile, the kernel stops it and swap stays on.
 
-Cyan means fine, amber is a warning, red is a problem, and every warning also has a ⚠/✖ mark, so the colours are
+Cyan (yellow in the comic theme) means fine, amber/orange is a warning, red is a problem, and every warning also has a ⚠/✖ mark, so the colours are
 never the only signal. Monitor and USB history is read back from the system logs, so it also covers time when the
 app was closed. Serious problems also raise a desktop notification (can be turned off in the window).
 
 ## Files and privacy
 
 - Log: `~/.local/state/lag-monitor/events.log` (freezes and problems, kept between runs).
-- Settings: `~/.config/lag-monitor/settings.json` (what closing the window does).
+- Settings: `~/.config/lag-monitor/settings.json` (what closing the window does, the theme).
 - **Copy report** puts a full text report on the clipboard. It lists your running apps and USB device names,
   so check it before posting it anywhere public.
 - Nothing leaves your computer: the app only reads local files and logs.
 
-Thresholds are the `T = {...}` table at the top of `lag_monitor.py`.
+Thresholds are the `T = {...}` table at the top of `lag_monitor.py`; the themes (colours, fonts, card style) are
+the `THEMES = {...}` table, so a new one is a copy of an entry with other values.
 
 ## License
 
