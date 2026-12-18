@@ -1757,7 +1757,7 @@ THEMES = {
             "card": "#11235e",
             "tree_bg": "#0a1438",
             "tree_fg": "#eef0fa",
-            "sel_fg": "#03050d",
+            "sel_fg": "#fbf6e9",
             "extra": """
 window.lm-window .lm-card { border: 2px solid #03050d; border-left-width: 6px; }
 window.lm-window scrolledwindow { border: 1px solid #03050d; box-shadow: 0 0 0 1px #03050d; }
@@ -1847,7 +1847,7 @@ THEMES["fantastic"] = {
         "card": "#173540",
         "tree_bg": "#122a32",
         "tree_fg": "#f1e8d6",
-        "sel_fg": "#091318",
+        "sel_fg": "#f6ecd9",
         "extra": """
 window.lm-window .lm-card { border-radius: 12px; border: 1px solid rgba(140, 200, 236, 0.3); border-left-width: 4px; }
 window.lm-window scrolledwindow { border-radius: 10px; border-color: rgba(140, 200, 236, 0.4); }
@@ -1931,7 +1931,7 @@ THEMES["doom"] = {
         "card": "#1d2321",
         "tree_bg": "#151a18",
         "tree_fg": "#e3e8e2",
-        "sel_fg": "#050706",
+        "sel_fg": "#e8ece6",
         "extra": """
 window.lm-window .lm-card { border: 1px solid #3a4440; border-left-width: 4px; }
 window.lm-window scrolledwindow { border-color: #3a4440; }
@@ -2014,7 +2014,7 @@ THEMES["dune"] = {
         "card": "#22160d",
         "tree_bg": "#1a110a",
         "tree_fg": "#eee0c4",
-        "sel_fg": "#140c07",
+        "sel_fg": "#f1e3c6",
         "extra": """
 window.lm-window .lm-card { border-radius: 4px; border: 1px solid rgba(201, 138, 75, 0.28); border-left-width: 3px; }
 window.lm-window scrolledwindow { border-radius: 4px; border-color: rgba(201, 138, 75, 0.35); }
