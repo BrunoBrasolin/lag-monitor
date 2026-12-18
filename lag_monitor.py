@@ -1947,6 +1947,93 @@ tooltip.background { border-color: #8e9a94; }
 """,
     },
 }
+THEMES["dune"] = {
+    "label": "Arrakis (Dune)",
+    "short": "ARRAKIS",
+    "style": "dune",  # sandstone cards with dune ridges, a dusk sky with a low sun behind the title, wide lettering
+    "jp": False,
+    "tagline": "ARRAKIS // THE DEEP DESERT",
+    "subs": {
+        "cpu": "SPICE FLOW", "gpu": "HOLTZMAN FIELD", "ram": "WATER RESERVE", "swap": "SIETCH CACHE",
+        "cpu_wait": "CARAVAN QUEUE", "mem_wait": "RECALL", "io_full": "SAND DRAG", "swpin": "CACHE RAIDS",
+        "cpu_temp": "DESERT HEAT", "gpu_temp": "DESERT HEAT", "freeze": "WORMSIGN!", "monitor": "THOPTER SCAN",
+        "usb": "STILLSUIT SEALS", "cores": "FEDAYKIN", "tray": "ARRAKIS", "timeline": "SAND MEMORY · ",
+        "problems": "WORMSIGN WATCH", "top": "GREAT HOUSES", "log": "SIETCH RECORDS",
+    },
+    "words": {
+        "ok_headline": "The desert is still — system nominal",
+        "warn_prefix": "Lagging",
+        "bad_prefix": "Wormsign",
+        "clear_sub": "Nothing is slowing the PC down right now. Walk without rhythm.",
+        "since": "ON ARRAKIS SINCE {}",
+        "footer": "STILLSUIT SEALED · MONITOR LOAD {:.1f}% CPU",
+        "sfx": "WORMSIGN!",
+    },
+    "quotes": [  # lines from its characters, shown in the header while all is well
+        ("Fear is the mind-killer.", "Paul Atreides"),
+        ("The spice must flow.", "Arrakis saying"),
+        ("Desert power.", "Duke Leto"),
+        ("May thy knife chip and shatter.", "Fremen saying"),
+        ("Long live the fighters!", "the Fremen"),
+    ],
+    "eggs": set(),
+    "colors": {
+        "bg": "#140c07",  # night over the desert
+        "panel": "#22160d",  # sandstone in shadow
+        "panel2": "#2f1f12",
+        "accent": "#e8862a",  # spice orange: headings and frames
+        "block": "#3a1d0e",  # dusk sky behind the title
+        "text": "#f1e3c6",  # sand
+        "muted": "#bfa98a",
+        "dim": "#7f6a52",
+        "ink": "#0a0604",
+        "trail": "#e8862a",  # horizon line
+        "trail2": "#4fa3e0",  # Fremen blue
+        "sun": "#f6b24a",
+        "dune": "#c98a4b",  # lit dune ridges
+    },
+    "rgba": {
+        "peak": (0.31, 0.64, 0.88, 0.95),  # Fremen-blue peak marks
+        "scan": (0.79, 0.54, 0.29, 0.07),  # dune ridges at the bottom of the cards
+        "title": (0.95, 0.89, 0.78, 1),
+        "title_shadow": None,
+        "tagline": (0.97, 0.7, 0.29, 0.95),
+        "block_scan": (0, 0, 0, 0),
+    },
+    "status": {"ok": "#5cc2f2", "info": "#a9c3e0", "warn": "#f2c14a", "bad": "#ff4a36"},  # ok is Fremen blue
+    "series": ("#5cc2f2", "#f07a9a", "#c9b86a"),
+    "fonts": {
+        "title": "Inter Display SemiBold, Noto Sans Display, DejaVu Sans, Sans",
+        "mono": "Cascadia Mono, Fira Code, Ubuntu Sans Mono, DejaVu Sans Mono, Monospace",
+        "body": "Ubuntu Sans, Noto Sans, DejaVu Sans, Sans",
+        "title_italic": False,
+        "title_weight": None,
+    },
+    "css": {
+        "bg_image": "background-image: radial-gradient(ellipse at bottom right, rgba(232, 134, 42, 0.12), transparent 60%);",
+        "card": "#22160d",
+        "tree_bg": "#1a110a",
+        "tree_fg": "#eee0c4",
+        "sel_fg": "#140c07",
+        "extra": """
+window.lm-window .lm-card { border-radius: 4px; border: 1px solid rgba(201, 138, 75, 0.28); border-left-width: 3px; }
+window.lm-window scrolledwindow { border-radius: 4px; border-color: rgba(201, 138, 75, 0.35); }
+window.lm-window treeview.view header button { border-color: rgba(201, 138, 75, 0.3); }
+window.lm-window button.lm-btn { border-radius: 3px; background-color: #22160d; border: 1px solid rgba(232, 134, 42, 0.6); }
+window.lm-window button.lm-btn:hover { background-color: #2f1f12; }
+window.lm-window button.lm-btn-hot { background-color: #e8862a; border-color: #e8862a; }
+window.lm-window button.lm-btn-hot label { color: #140c07; }
+window.lm-window button.lm-btn:disabled { border-color: rgba(232, 134, 42, 0.25); }
+window.lm-window button.lm-btn:active, window.lm-window button.lm-btn:checked { background-color: #4fa3e0; }
+window.lm-window button.lm-btn:active label, window.lm-window button.lm-btn:checked label { color: #140c07; }
+messagedialog.lm-window .dialog-action-box button.lm-accent { background-color: #e8862a; }
+messagedialog.lm-window .dialog-action-box button.lm-accent label { color: #140c07; }
+menu.lm-menu { border-color: rgba(232, 134, 42, 0.6); }
+menu.lm-menu menuitem:hover { background-color: rgba(232, 134, 42, 0.35); }
+tooltip.background { border-color: rgba(232, 134, 42, 0.6); }
+""",
+    },
+}
 DEFAULT_THEME = "neo-red"
 
 # The live theme. These are filled (in place) by apply_theme() and read at draw time.
@@ -2069,6 +2156,8 @@ def panel(cr, w, h, cut=10, accent=True):
         retro_panel(cr, w, h, accent)
     elif THEME["style"] == "iron":
         iron_panel(cr, w, h, accent)
+    elif THEME["style"] == "dune":
+        dune_panel(cr, w, h, accent)
     else:
         hud_panel(cr, w, h, cut, accent)
 
@@ -2163,6 +2252,52 @@ def retro_panel(cr, w, h, accent=True):
             rounded(cr, 18 + i * 4, 0.5 + i * 3, 30 - i * 4, 2.6, 1.3)
             cr.set_source_rgba(*rgba(C[key]))
             cr.fill()
+
+
+def dune_ridge(cr, x0, x1, base, amp, phase, waves=1.6):
+    """A dune skyline from x0 to x1: a long soft swell with a sharper crest, closed down to y=base."""
+    width = max(1.0, x1 - x0)
+    cr.move_to(x0, base)
+    steps = max(8, int(width / 6))
+    for i in range(steps + 1):
+        t = i / steps
+        a = (t * waves + phase) * 2 * math.pi
+        y = base - amp * (0.55 + 0.45 * math.sin(a)) * (0.75 + 0.25 * math.sin(a * 0.37 + 1.3)) ** 2
+        cr.line_to(x0 + t * width, y)
+    cr.line_to(x1, base)
+    cr.close_path()
+
+
+def dune_panel(cr, w, h, accent=True):
+    """A sandstone card: a soft vertical fade, low dune ridges along the bottom, a thin sand rim, a spice tab."""
+    rounded(cr, 0.5, 0.5, w - 1, h - 1, 4)
+    if cairo:
+        grad = cairo.LinearGradient(0, 0, 0, h)
+        grad.add_color_stop_rgba(0, *rgba(C["panel2"], PANEL_OPACITY[0]))
+        grad.add_color_stop_rgba(1, *rgba(C["panel"], PANEL_OPACITY[0]))
+        cr.set_source(grad)
+    else:
+        cr.set_source_rgba(*rgba(C["panel"], PANEL_OPACITY[0]))
+    cr.fill_preserve()
+    cr.save()
+    cr.clip()
+    ridge = min(28.0, h * 0.22)
+    for i, (amp, phase) in enumerate(((ridge, 0.15), (ridge * 0.6, 0.6))):  # far and near ridges
+        dune_ridge(cr, 0, w, h + 1, amp, phase + (w % 97) / 97, waves=1.1 + i * 0.5)
+        cr.set_source_rgba(*RGBA["scan"])
+        cr.fill()
+    cr.restore()
+    rounded(cr, 0.5, 0.5, w - 1, h - 1, 4)
+    cr.set_line_width(1)
+    cr.set_source_rgba(*rgba(C["dune"], 0.28))
+    cr.stroke()
+    if accent:  # a spice-orange tab on the top edge with a small blue sun beside it
+        cr.set_source_rgba(*rgba(C["accent"], 0.95))
+        cr.rectangle(14, 0, 28, 2)
+        cr.fill()
+        cr.arc(48, 1.5, 1.6, 0, 2 * math.pi)
+        cr.set_source_rgba(*rgba(C["trail2"], 0.9))
+        cr.fill()
 
 
 def starburst(cr, cx, cy, r, color):
@@ -2888,6 +3023,8 @@ class HeaderBanner(Gtk.DrawingArea if Gtk else object):
             self.draw_retro_block(cr, W, H, bw)
         elif THEME["style"] == "iron":
             self.draw_iron_block(cr, W, H, bw)
+        elif THEME["style"] == "dune":
+            self.draw_dune_block(cr, W, H, bw)
         else:
             self.draw_hud_block(cr, W, H, bw)
         color = STATUS_COLOR[self.level] if self.level in ("warn", "bad") else STATUS_COLOR["ok"]
@@ -2950,6 +3087,73 @@ class HeaderBanner(Gtk.DrawingArea if Gtk else object):
         cr.set_source_rgba(*rgba(C["trail"], 0.9))  # emerald seam
         cr.rectangle(bw - 14, H - 4, W - bw + 14 - 8, 1.5)
         cr.fill()
+
+    def draw_dune_block(self, cr, W, H, bw):
+        """A dusk sky behind the title with a low sun sinking behind two dune ridges, then the desert at night."""
+        rounded(cr, 0, 0, W, H, 4)
+        cr.set_source_rgba(*rgba(C["panel"], PANEL_OPACITY[0]))
+        cr.fill()
+        cr.save()
+        rounded(cr, 0, 0, W, H, 4)
+        cr.clip()
+        if cairo:  # the sky: dusk over the title fading into the night to the right
+            sky = cairo.LinearGradient(0, 0, 0, H)
+            sky.add_color_stop_rgba(0, *rgba(C["block"]))
+            sky.add_color_stop_rgba(1, *rgba(C["accent"], 0.55))
+            cr.set_source(sky)
+            cr.rectangle(0, 0, bw + 60, H)
+            cr.fill()
+            fade = cairo.LinearGradient(bw - 40, 0, bw + 60, 0)
+            fade.add_color_stop_rgba(0, *rgba(C["panel"], 0))
+            fade.add_color_stop_rgba(1, *rgba(C["panel"], PANEL_OPACITY[0]))
+            cr.set_source(fade)
+            cr.rectangle(bw - 40, 0, 100, H)
+            cr.fill()
+            sx, sy, sr = bw - 56, H - 18, 14  # the sun, sinking behind the far ridge, with a glow
+            glow = cairo.RadialGradient(sx, sy, sr * 0.6, sx, sy, sr * 3)
+            glow.add_color_stop_rgba(0, *rgba(C["sun"], 0.45))
+            glow.add_color_stop_rgba(1, *rgba(C["sun"], 0))
+            cr.set_source(glow)
+            cr.rectangle(0, 0, bw + 60, H)
+            cr.fill()
+            cr.arc(sx, sy, sr, 0, 2 * math.pi)
+            cr.set_source_rgba(*rgba(C["sun"], 0.95))
+            cr.fill()
+        def far_crest():
+            cr.move_to(0, H - 5)
+            cr.curve_to(bw * 0.35, H - 3, bw * 0.6, H - 17, bw - 48, H - 17)
+            cr.curve_to(bw - 24, H - 17, bw - 6, H - 6, bw + 22, H - 1)
+
+        far_crest()  # far ridge in front of the sun
+        cr.line_to(bw + 22, H + 1)
+        cr.line_to(0, H + 1)
+        cr.close_path()
+        cr.set_source_rgba(*rgba(C["block"]))
+        cr.fill()
+        far_crest()  # its crest, lit by the sun
+        cr.set_line_width(1.3)
+        cr.set_source_rgba(*rgba(C["sun"], 0.75))
+        cr.stroke()
+        cr.move_to(0, H - 9)  # near ridge, in shadow
+        cr.curve_to(bw * 0.14, H - 11, bw * 0.3, H - 4, bw * 0.52, H - 1)
+        cr.line_to(bw * 0.52, H + 1)
+        cr.line_to(0, H + 1)
+        cr.close_path()
+        cr.set_source_rgba(*rgba(C["ink"], 0.9))
+        cr.fill()
+        dune_ridge(cr, bw + 40, W, H + 1, 7, 0.2, waves=3.2)  # faint dunes under the status text
+        cr.set_source_rgba(*RGBA["scan"])
+        cr.fill()
+        cr.restore()
+        self.title(cr, 16, 4, 4)
+        draw_text(cr, self, 18, 38, THEME["tagline"], font(TITLE_FONT, 10, Pango.Weight.BOLD), RGBA["tagline"])
+        if cairo:  # the horizon: spice orange fading out to the right
+            grad = cairo.LinearGradient(bw, 0, W, 0)
+            grad.add_color_stop_rgba(0, *rgba(C["trail"], 0.9))
+            grad.add_color_stop_rgba(1, *rgba(C["trail"], 0))
+            cr.set_source(grad)
+            cr.rectangle(bw, H - 2, W - bw - 4, 1.2)
+            cr.fill()
 
     def draw_retro_block(self, cr, W, H, bw):
         """Rounded teal strip, a cream pill with the title, Space Age stripes and a Googie starburst."""

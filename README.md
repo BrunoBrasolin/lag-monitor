@@ -46,7 +46,7 @@ GTK too): `lag-monitor --report`. Remove it (and its login entry) with `./instal
 
 ## The window
 
-Four looks to pick from with the **THEME** button at the bottom of the window (or *Theme* in the tray menu). The
+Five looks to pick from with the **THEME** button at the bottom of the window (or *Theme* in the tray menu). The
 switch is instant and is remembered in `~/.config/lag-monitor/settings.json` (`"theme"`):
 
 - **Neo-Tokyo 2019 (Akira)** (default): a dark red-and-black cyberpunk HUD inspired by the film, with heavy poster
@@ -68,9 +68,14 @@ switch is instant and is remembered in `~/.config/lag-monitor/settings.json` (`"
 - **Doctor Doom (Latveria)**: riveted gunmetal plates with brushed-metal streaks, an emerald cloak banner for the
   title, regal serif lettering (URW Bookman) and gold peak marks. *LATVERIA // CASTLE DOOM*, *Doombots* for the
   cores, *Time platform* for swap, *Threats to Doom* and *Royal decrees*; a serious problem is *Doom's wrath*.
+- **Arrakis (Dune)**: the deep desert at dusk — sandstone cards with low dune ridges, a dusk sky behind the title
+  with a sun sinking behind the dunes, wide lettering, spice orange for headings and Fremen blue for "all fine" and
+  the peak marks. *ARRAKIS // THE DEEP DESERT*, *spice flow* for CPU, *water reserve* for RAM, *sietch cache* for swap,
+  the cores are the *Fedaykin*, problems are under *Wormsign watch* (a serious one is a *Wormsign*), and the latest
+  freeze on the timeline gets a *WORMSIGN!* burst.
 
 While nothing is wrong, the header shows a line from the theme's characters, a new one every 30 seconds
-("It's clobberin' time!", "To me, my X-Men!", "Kneel before Doom!", "KANEDAAA!"…).
+("It's clobberin' time!", "To me, my X-Men!", "Kneel before Doom!", "Fear is the mind-killer.", "KANEDAAA!"…).
 
 **Background picture:** under the THEME button (or *Theme* in the tray menu), *Background picture…* puts any picture
 from your computer behind the current theme. Each theme keeps its own; the cards turn slightly see-through so it shows,
