@@ -1766,17 +1766,13 @@ window.lm-window button.lm-btn {
   background-color: #142a70; border: 2px solid #03050d; box-shadow: 3px 3px 0 #03050d; padding: 2px 14px;
 }
 window.lm-window button.lm-btn:hover { background-color: #1d3790; }
-window.lm-window button.lm-btn-hot { background-color: #ffd21f; border-color: #03050d; }
-window.lm-window button.lm-btn-hot label { color: #03050d; }
+window.lm-window button.lm-btn-hot { background-color: rgba(255, 210, 31, 0.6); border-color: #03050d; }
 window.lm-window button.lm-btn:disabled { border-color: rgba(3, 5, 13, 0.6); box-shadow: none; }
-window.lm-window button.lm-btn:active, window.lm-window button.lm-btn:checked { background-color: #ffd21f; }
-window.lm-window button.lm-btn:active label, window.lm-window button.lm-btn:checked label { color: #03050d; }
+window.lm-window button.lm-btn:active, window.lm-window button.lm-btn:checked { background-color: rgba(255, 210, 31, 0.55); }
 messagedialog.lm-window .dialog-action-box button { border: 2px solid #03050d; }
-messagedialog.lm-window .dialog-action-box button.lm-accent { background-color: #ffd21f; }
-messagedialog.lm-window .dialog-action-box button.lm-accent label { color: #03050d; }
+messagedialog.lm-window .dialog-action-box button.lm-accent { background-color: rgba(255, 210, 31, 0.55); }
 menu.lm-menu { border: 2px solid #03050d; }
-menu.lm-menu menuitem:hover { background-color: #ffd21f; }
-menu.lm-menu menuitem:hover label { color: #03050d; }
+menu.lm-menu menuitem:hover { background-color: rgba(255, 210, 31, 0.45); }
 tooltip.background { border: 2px solid #03050d; }
 """,
         },
@@ -1856,8 +1852,7 @@ window.lm-window button.lm-btn { border-radius: 16px; border: 1px solid #8cc8ec;
 window.lm-window button.lm-btn:hover { background-color: #21454f; }
 window.lm-window button.lm-btn-hot { background-color: #e8692c; border-color: #e8692c; }
 window.lm-window button.lm-btn:disabled { border-color: rgba(140, 200, 236, 0.3); }
-window.lm-window button.lm-btn:active, window.lm-window button.lm-btn:checked { background-color: #8cc8ec; }
-window.lm-window button.lm-btn:active label, window.lm-window button.lm-btn:checked label { color: #091318; }
+window.lm-window button.lm-btn:active, window.lm-window button.lm-btn:checked { background-color: rgba(140, 200, 236, 0.5); }
 messagedialog.lm-window .dialog-action-box button { border-radius: 14px; border-color: #8cc8ec; }
 messagedialog.lm-window .dialog-action-box button.lm-accent { background-color: #e8692c; }
 menu.lm-menu { border-radius: 10px; border-color: #8cc8ec; }
@@ -1938,8 +1933,7 @@ window.lm-window scrolledwindow { border-color: #3a4440; }
 window.lm-window button.lm-btn { background-color: #1d2321; border: 1px solid #8e9a94; }
 window.lm-window button.lm-btn:hover { background-color: #27302d; }
 window.lm-window button.lm-btn-hot { background-color: #145a32; border-color: #3ccf7a; }
-window.lm-window button.lm-btn:active, window.lm-window button.lm-btn:checked { background-color: #3ccf7a; }
-window.lm-window button.lm-btn:active label, window.lm-window button.lm-btn:checked label { color: #050706; }
+window.lm-window button.lm-btn:active, window.lm-window button.lm-btn:checked { background-color: rgba(60, 207, 122, 0.5); }
 messagedialog.lm-window .dialog-action-box button.lm-accent { background-color: #145a32; }
 menu.lm-menu { border-color: #8e9a94; }
 menu.lm-menu menuitem:hover { background-color: rgba(60, 207, 122, 0.35); }
@@ -2021,13 +2015,10 @@ window.lm-window scrolledwindow { border-radius: 4px; border-color: rgba(201, 13
 window.lm-window treeview.view header button { border-color: rgba(201, 138, 75, 0.3); }
 window.lm-window button.lm-btn { border-radius: 3px; background-color: #22160d; border: 1px solid rgba(232, 134, 42, 0.6); }
 window.lm-window button.lm-btn:hover { background-color: #2f1f12; }
-window.lm-window button.lm-btn-hot { background-color: #e8862a; border-color: #e8862a; }
-window.lm-window button.lm-btn-hot label { color: #140c07; }
+window.lm-window button.lm-btn-hot { background-color: rgba(232, 134, 42, 0.65); border-color: #e8862a; }
 window.lm-window button.lm-btn:disabled { border-color: rgba(232, 134, 42, 0.25); }
-window.lm-window button.lm-btn:active, window.lm-window button.lm-btn:checked { background-color: #4fa3e0; }
-window.lm-window button.lm-btn:active label, window.lm-window button.lm-btn:checked label { color: #140c07; }
-messagedialog.lm-window .dialog-action-box button.lm-accent { background-color: #e8862a; }
-messagedialog.lm-window .dialog-action-box button.lm-accent label { color: #140c07; }
+window.lm-window button.lm-btn:active, window.lm-window button.lm-btn:checked { background-color: rgba(79, 163, 224, 0.5); }
+messagedialog.lm-window .dialog-action-box button.lm-accent { background-color: rgba(232, 134, 42, 0.65); }
 menu.lm-menu { border-color: rgba(232, 134, 42, 0.6); }
 menu.lm-menu menuitem:hover { background-color: rgba(232, 134, 42, 0.35); }
 tooltip.background { border-color: rgba(232, 134, 42, 0.6); }
